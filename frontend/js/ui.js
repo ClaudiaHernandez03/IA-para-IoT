@@ -23,6 +23,11 @@ export class VoiceUI {
       modeRedBtn: document.getElementById('btn-mode-red'),
       armToggleBtn: document.getElementById('btn-arm-toggle'),
       providerSelect: document.getElementById('provider-select'),
+      providerGeminiBtn: document.getElementById('btn-provider-gemini'),
+      providerGroqBtn: document.getElementById('btn-provider-groq'),
+      toggleSettingsBtn: document.getElementById('btn-toggle-settings'),
+      closeSettingsBtn: document.getElementById('btn-close-settings'),
+      settingsDrawer: document.getElementById('ai-settings-drawer'),
       aiUrlInput: document.getElementById('ai-service-url'),
       aiTokenInput: document.getElementById('ai-service-token'),
       saveAiCfgBtn: document.getElementById('btn-save-ai-config'),
@@ -34,7 +39,9 @@ export class VoiceUI {
       badgeWss: document.getElementById('badge-wss'),
       badgeRds: document.getElementById('badge-rds'),
 
-      // Grabación y onda
+      // Grabación, anillo y onda
+      micReadyPill: document.getElementById('mic-ready-pill'),
+      micRing: document.getElementById('mic-ring'),
       waveCanvas: document.getElementById('waveform-canvas'),
       recordingStatus: document.getElementById('recording-status'),
       recordingTimer: document.getElementById('recording-timer'),
@@ -65,7 +72,13 @@ export class VoiceUI {
       wssEventText: document.getElementById('wss-event-text'),
       wssCorrelationBadge: document.getElementById('wss-correlation-badge'),
 
-      // Catálogo y consola
+      // Pestañas, catálogo y consola
+      tabButtons: Array.from(document.querySelectorAll('.iot-tab')),
+      tabPanes: {
+        trace: document.getElementById('tab-pane-trace'),
+        console: document.getElementById('tab-pane-console'),
+        catalog: document.getElementById('tab-pane-catalog')
+      },
       catalogList: document.getElementById('catalog-pills'),
       consoleLog: document.getElementById('console-log'),
       btnClearConsole: document.getElementById('btn-clear-console'),
@@ -73,7 +86,50 @@ export class VoiceUI {
     };
 
     this.waveCtx = this.el.waveCanvas ? this.el.waveCanvas.getContext('2d') : null;
+    this._bindInternalUi();
     this.drawIdleWaveform();
+  }
+
+  _bindInternalUi() {
+    for (const btn of this.el.tabButtons) {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        if (target) this.setActiveTab(target);
+      });
+    }
+
+    this.el.toggleSettingsBtn?.addEventListener('click', () => {
+      const drawer = this.el.settingsDrawer;
+      if (!drawer) return;
+      const isHidden = drawer.classList.toggle('d-none');
+      this.el.toggleSettingsBtn.setAttribute('aria-expanded', String(!isHidden));
+    });
+
+    this.el.closeSettingsBtn?.addEventListener('click', () => {
+      this.el.settingsDrawer?.classList.add('d-none');
+      this.el.toggleSettingsBtn?.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  setActiveTab(tabKey) {
+    for (const btn of this.el.tabButtons) {
+      const isActive = btn.dataset.tab === tabKey;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    }
+    for (const [key, pane] of Object.entries(this.el.tabPanes)) {
+      if (!pane) continue;
+      pane.classList.toggle('d-none', key !== tabKey);
+    }
+  }
+
+  setSelectedProvider(provider) {
+    const isGemini = provider !== 'groq';
+    if (this.el.providerSelect) this.el.providerSelect.value = isGemini ? 'gemini' : 'groq';
+    this.el.providerGeminiBtn?.classList.toggle('active', isGemini);
+    this.el.providerGroqBtn?.classList.toggle('active', !isGemini);
+    this.el.providerGeminiBtn?.setAttribute('aria-pressed', String(isGemini));
+    this.el.providerGroqBtn?.setAttribute('aria-pressed', String(!isGemini));
   }
 
   /**
@@ -125,7 +181,8 @@ export class VoiceUI {
     }
 
     if (this.el.armToggleBtn) {
-      this.el.armToggleBtn.textContent = armed ? 'Desarmar control' : 'Habilitar control (Armar)';
+      const labelSpan = this.el.armToggleBtn.querySelector('span');
+      if (labelSpan) labelSpan.textContent = armed ? 'Desarmar control' : 'Habilitar control';
       this.el.armToggleBtn.setAttribute('aria-pressed', String(armed));
       this.el.armToggleBtn.classList.toggle('btn-armed', armed);
     }
@@ -141,14 +198,20 @@ export class VoiceUI {
     if (this.el.btnRejectProposal) this.el.btnRejectProposal.disabled = !hasProposal;
     if (this.el.btnSendFallback) this.el.btnSendFallback.disabled = !armed || isRecording || isInterpreting;
 
+    this.el.micRing?.classList.toggle('recording', isRecording);
+    if (this.el.micReadyPill) {
+      this.el.micReadyPill.classList.toggle('mic-live', isRecording);
+      this.el.micReadyPill.classList.toggle('mic-ready', armed && !isRecording);
+    }
+
     if (this.el.recordingStatus) {
-      if (isRecording) this.el.recordingStatus.textContent = 'Grabando voz… habla claramente una sola orden.';
-      else if (isInterpreting) this.el.recordingStatus.textContent = 'Interpretando audio en el servicio auxiliar IA…';
-      else if (hasProposal) this.el.recordingStatus.textContent = 'Propuesta recibida. Revisa y confirma explícitamente.';
-      else if (state === CONTROLLER_STATES.CONFIRMADO) this.el.recordingStatus.textContent = 'Orden confirmada y enviada.';
-      else if (state === CONTROLLER_STATES.ERROR) this.el.recordingStatus.textContent = `Estado de seguridad ERROR: ${reason || 'requiere revisión manual.'}`;
-      else if (armed) this.el.recordingStatus.textContent = 'Control habilitado. Pulsa "Grabar" para capturar voz.';
-      else this.el.recordingStatus.textContent = 'Sistema desarmado. Habilita el control antes de grabar.';
+      if (isRecording) this.el.recordingStatus.textContent = 'Grabando voz…';
+      else if (isInterpreting) this.el.recordingStatus.textContent = 'Interpretando IA…';
+      else if (hasProposal) this.el.recordingStatus.textContent = 'Propuesta pendiente';
+      else if (state === CONTROLLER_STATES.CONFIRMADO) this.el.recordingStatus.textContent = 'Orden enviada';
+      else if (state === CONTROLLER_STATES.ERROR) this.el.recordingStatus.textContent = `ERROR: ${reason || 'revisión manual'}`;
+      else if (armed) this.el.recordingStatus.textContent = 'Micrófono listo';
+      else this.el.recordingStatus.textContent = 'Sistema desarmado';
     }
 
     if (!isRecording) {
@@ -174,19 +237,17 @@ export class VoiceUI {
     if (!canvas || !ctx) return;
 
     const { width, height } = canvas;
-    ctx.fillStyle = '#0c101b';
+    ctx.fillStyle = '#090a10';
     ctx.fillRect(0, 0, width, height);
 
-    // Línea central
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, height / 2);
     ctx.lineTo(width, height / 2);
     ctx.stroke();
 
-    // Onda activa
-    ctx.strokeStyle = rms > 0.03 ? '#c084fc' : '#38bdf8';
+    ctx.strokeStyle = rms > 0.03 ? '#fbbf24' : '#c084fc';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     const sliceWidth = width / samples.length;
@@ -207,7 +268,7 @@ export class VoiceUI {
     const ctx = this.waveCtx;
     if (!canvas || !ctx) return;
     const { width, height } = canvas;
-    ctx.fillStyle = '#0c101b';
+    ctx.fillStyle = '#090a10';
     ctx.fillRect(0, 0, width, height);
     ctx.strokeStyle = 'rgba(168, 85, 247, 0.35)';
     ctx.lineWidth = 1.5;
@@ -226,10 +287,8 @@ export class VoiceUI {
       if (this.el.proposalCode) this.el.proposalCode.textContent = 'Sin propuesta vigente';
       if (this.el.proposalNumeric) this.el.proposalNumeric.textContent = '—';
       if (this.el.proposalDuration) this.el.proposalDuration.textContent = '—';
-      if (rawPayload && this.el.proposalJsonPre) {
-        this.el.proposalJsonPre.textContent = JSON.stringify(rawPayload, null, 2);
-      } else if (this.el.proposalJsonPre) {
-        this.el.proposalJsonPre.textContent = '{}';
+      if (this.el.proposalJsonPre) {
+        this.el.proposalJsonPre.textContent = rawPayload ? JSON.stringify(rawPayload, null, 2) : '{}';
       }
       return;
     }
@@ -238,10 +297,10 @@ export class VoiceUI {
       this.el.transcriptionText.textContent = proposal.transcripcion || '—';
     }
     if (this.el.proposalCode) {
-      this.el.proposalCode.textContent = `${proposal.codigo} (${proposal.nombre_comando})`;
+      this.el.proposalCode.textContent = `${proposal.nombre_comando} (${proposal.codigo})`;
     }
     if (this.el.proposalNumeric) {
-      this.el.proposalNumeric.textContent = `Código real #${proposal.codigo_numerico} · id_comando ${proposal.id_comando}`;
+      this.el.proposalNumeric.textContent = `Código #${proposal.codigo_numerico} · id ${proposal.id_comando}`;
     }
     if (this.el.proposalDuration) {
       this.el.proposalDuration.textContent = proposal.codigo === 'DETENER' ? 'Inmediato (0 ms)' : `${proposal.duracion_ms} ms`;

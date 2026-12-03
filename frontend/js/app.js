@@ -29,7 +29,7 @@ class VoiceControlApp {
 
     if (this.ui.el.aiUrlInput) this.ui.el.aiUrlInput.value = savedAiUrl;
     if (this.ui.el.aiTokenInput) this.ui.el.aiTokenInput.value = savedAiToken;
-    if (this.ui.el.providerSelect) this.ui.el.providerSelect.value = this.selectedProvider;
+    this.ui.setSelectedProvider(this.selectedProvider);
 
     this.apiClient = new ApiClient({
       onLog: (msg, tag) => this.ui.appendLog(msg, tag)
@@ -122,11 +122,18 @@ class VoiceControlApp {
       }
     });
 
-    this.ui.el.providerSelect?.addEventListener('change', (e) => {
-      this.selectedProvider = e.target.value;
+    const selectProvider = (provider) => {
+      this.selectedProvider = provider;
       localStorage.setItem(STORAGE_KEYS.PROVIDER, this.selectedProvider);
+      this.ui.setSelectedProvider(this.selectedProvider);
       this.ui.appendLog(`Proveedor IA seleccionado: ${this.selectedProvider.toUpperCase()}.`, 'info');
+    };
+
+    this.ui.el.providerSelect?.addEventListener('change', (e) => {
+      selectProvider(e.target.value);
     });
+    this.ui.el.providerGeminiBtn?.addEventListener('click', () => selectProvider(APP_CONFIG.AI_PROVIDERS.GEMINI));
+    this.ui.el.providerGroqBtn?.addEventListener('click', () => selectProvider(APP_CONFIG.AI_PROVIDERS.GROQ));
 
     this.ui.el.saveAiCfgBtn?.addEventListener('click', () => {
       const url = this.ui.el.aiUrlInput?.value.trim() || APP_CONFIG.DEFAULT_AI_SERVICE_URL;

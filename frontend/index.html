@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Práctica 5.3: IA para IoT — Control por voz en lenguaje natural para la Excavadora IoT CAT-320 mediante IA, REST y WebSockets en AWS.">
-  <title>Práctica 5.3 · IA para IoT — Excavadora CAT-320</title>
+  <meta name="description" content="Práctica 5.3: IA para IoT — Control por voz en lenguaje natural para vehículos y equipos IoT mediante IA, REST y WebSockets en AWS.">
+  <meta name="theme-color" content="#07080d">
+  <title>Plataforma de Control por Voz · IA para IoT</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link
     href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
@@ -12,241 +13,338 @@
     integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
     crossorigin="anonymous"
   >
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+  >
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
-  <header class="app-header sticky-top py-2">
-    <div class="container-xl d-flex flex-wrap align-items-center justify-content-between gap-2">
-      <div class="d-flex align-items-center gap-2">
-        <img src="./favicon.svg" alt="" width="34" height="34">
-        <div>
-          <h1 class="h6 mb-0 brand-title">
-            Práctica 5.3 · <span class="brand-accent">IA para IoT</span>
-          </h1>
-          <div class="small text-secondary">Excavadora CAT-320 (#1) · Hardware desconectado</div>
+  <!-- Encabezado superior estático (sin logo CAT, genérico para vehículos IoT) -->
+  <header class="iot-topbar">
+    <div class="container-fluid px-3 px-lg-4">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="d-flex align-items-center gap-3">
+          <img src="./favicon.svg" alt="" width="38" height="38" class="topbar-icon">
+          <div>
+            <h1 class="topbar-title mb-0">Plataforma de Control por Voz · IA para IoT</h1>
+            <div class="topbar-subtitle d-flex flex-wrap align-items-center gap-2">
+              <span>Vehículos y Equipos IoT</span>
+              <span class="chip-meta">ESP8266 · Vehículo #1</span>
+              <span class="chip-meta chip-meta-warn">Hardware desconectado</span>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <div class="d-flex flex-wrap align-items-center gap-2" role="status" aria-live="polite">
-        <span id="badge-ai" class="status-pill status-unverified">IA: Sin verificar</span>
-        <span id="badge-api" class="status-pill status-unverified">API: Sin verificar</span>
-        <span id="badge-wss" class="status-pill status-unverified">WSS: Desconectado</span>
-        <span id="badge-rds" class="status-pill status-unverified">RDS: Sin verificar</span>
-        <button id="btn-reconnect" type="button" class="btn btn-sm btn-outline-light">Verificar</button>
+        <!-- Cápsula unificada de 4 indicadores + Verificar + Config -->
+        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+          <div class="status-capsule" role="status" aria-live="polite" aria-label="Indicadores de disponibilidad">
+            <span id="badge-ai" class="status-pill status-unverified">IA: Sin verificar</span>
+            <span class="capsule-sep" aria-hidden="true"></span>
+            <span id="badge-api" class="status-pill status-unverified">API: Sin verificar</span>
+            <span class="capsule-sep" aria-hidden="true"></span>
+            <span id="badge-wss" class="status-pill status-unverified">WSS: Desconectado</span>
+            <span class="capsule-sep" aria-hidden="true"></span>
+            <span id="badge-rds" class="status-pill status-unverified">RDS: Sin verificar</span>
+          </div>
+
+          <button id="btn-reconnect" type="button" class="btn btn-sm btn-iot-ghost" title="Verificar servicios y reconectar">
+            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Verificar
+          </button>
+          <button
+            id="btn-toggle-settings"
+            type="button"
+            class="btn btn-sm btn-iot-ghost"
+            aria-expanded="false"
+            aria-controls="ai-settings-drawer"
+            title="Configuración del servicio auxiliar FastAPI"
+          >
+            <i class="bi bi-sliders" aria-hidden="true"></i>
+            <span class="visually-hidden">Configuración servicio auxiliar</span>
+          </button>
+        </div>
       </div>
     </div>
   </header>
 
-  <main class="container-xl py-3">
+  <main class="container-fluid px-3 px-lg-4 py-3 flex-grow-1">
+    <!-- Alerta de runtime -->
     <div id="runtime-alert" class="alert alert-info py-2 px-3 small mb-3 d-none" role="alert"></div>
 
-    <!-- Barra de seguridad, modo, proveedor y DETENER prioritario -->
-    <section class="panel-card mb-3" aria-label="Control de seguridad y modo">
-      <div class="row g-3 align-items-center">
-        <div class="col-12 col-lg-3">
-          <div class="trace-label">Estado de la FSM</div>
-          <span id="state-badge" class="fsm-badge fsm-disarmed">DESARMADO</span>
+    <!-- Drawer discreto de configuración del servicio auxiliar -->
+    <section id="ai-settings-drawer" class="iot-panel mb-3 d-none" aria-label="Configuración del servicio auxiliar FastAPI">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="panel-heading mb-0"><i class="bi bi-hdd-network me-1"></i> Servicio Auxiliar FastAPI (POST /voice/interpret)</span>
+        <button id="btn-close-settings" type="button" class="btn-close btn-close-white btn-sm" aria-label="Cerrar configuración"></button>
+      </div>
+      <div class="row g-2 align-items-end">
+        <div class="col-12 col-md-6">
+          <label for="ai-service-url" class="form-label small text-secondary mb-1">URL base (HTTPS en EC2 / 127.0.0.1:8001 en local)</label>
+          <input id="ai-service-url" type="url" class="form-control form-control-sm iot-input" placeholder="https://vehiculo-iot-api.duckdns.org">
         </div>
-
-        <div class="col-12 col-sm-6 col-lg-3">
-          <div class="trace-label">Modo de operación</div>
-          <div class="btn-group w-100" role="group" aria-label="Selector de modo">
-            <button id="btn-mode-local" type="button" class="btn btn-sm btn-outline-info active" aria-pressed="true">Modo Local</button>
-            <button id="btn-mode-red" type="button" class="btn btn-sm btn-outline-warning" aria-pressed="false">Modo Red AWS</button>
-          </div>
+        <div class="col-12 col-md-4">
+          <label for="ai-service-token" class="form-label small text-secondary mb-1">Token opcional (header X-Voice-Token)</label>
+          <input id="ai-service-token" type="password" class="form-control form-control-sm iot-input" autocomplete="off" placeholder="Opcional si REQUIRE_AUTH=true">
         </div>
-
-        <div class="col-12 col-sm-6 col-lg-3">
-          <label for="provider-select" class="trace-label d-block">Proveedor IA gratuito</label>
-          <select id="provider-select" class="form-select form-select-sm">
-            <option value="gemini">Google Gemini (Audio → JSON)</option>
-            <option value="groq">Groq (Whisper STT + Chat JSON)</option>
-          </select>
+        <div class="col-12 col-md-2 d-grid">
+          <button id="btn-save-ai-config" type="button" class="btn btn-sm btn-purple-neon">Guardar</button>
         </div>
+      </div>
+    </section>
 
-        <div class="col-12 col-lg-3 d-grid gap-2">
-          <button id="btn-arm-toggle" type="button" class="btn btn-sm btn-outline-light" aria-pressed="false">
-            Habilitar control (Armar)
+    <!-- Franja de mando unificada -->
+    <section class="command-bar mb-3" aria-label="Barra de control, modo y seguridad">
+      <div class="cmd-group">
+        <span class="cmd-label">Estado FSM</span>
+        <span id="state-badge" class="fsm-badge fsm-disarmed">DESARMADO</span>
+      </div>
+
+      <div class="cmd-group">
+        <span class="cmd-label"><i class="bi bi-diagram-3 me-1"></i>Modo de Control</span>
+        <div class="pill-switch" role="group" aria-label="Selector de modo de operación">
+          <button id="btn-mode-local" type="button" class="pill-btn active" aria-pressed="true">
+            <i class="bi bi-laptop me-1"></i>Local
           </button>
-          <button id="btn-emergency-stop" type="button" class="btn btn-stop-emergency" accesskey="s">
-            DETENER PRIORITARIO (Esc / Espacio)
+          <button id="btn-mode-red" type="button" class="pill-btn" aria-pressed="false">
+            <i class="bi bi-cloud-check me-1"></i>Red AWS
           </button>
         </div>
       </div>
 
-      <!-- Configuración del servicio auxiliar -->
-      <details class="mt-3">
-        <summary class="small text-secondary" style="cursor:pointer;">
-          Configuración del servicio auxiliar FastAPI (POST /voice/interpret)
-        </summary>
-        <div class="row g-2 mt-2 align-items-end">
-          <div class="col-12 col-md-6">
-            <label for="ai-service-url" class="form-label small mb-1">URL base del servicio auxiliar (HTTPS en producción / 127.0.0.1:8001 en local)</label>
-            <input id="ai-service-url" type="url" class="form-control form-control-sm" placeholder="https://vehiculo-iot-api.duckdns.org">
-          </div>
-          <div class="col-12 col-md-4">
-            <label for="ai-service-token" class="form-label small mb-1">Token opcional (header X-Voice-Token)</label>
-            <input id="ai-service-token" type="password" class="form-control form-control-sm" autocomplete="off" placeholder="Opcional si REQUIRE_AUTH=true">
-          </div>
-          <div class="col-12 col-md-2 d-grid">
-            <button id="btn-save-ai-config" type="button" class="btn btn-sm btn-outline-info">Guardar</button>
-          </div>
+      <div class="cmd-group">
+        <label for="provider-select" class="cmd-label"><i class="bi bi-cpu me-1"></i>Modelo de IA</label>
+        <div class="pill-switch" role="group" aria-label="Selector de proveedor de IA">
+          <button id="btn-provider-gemini" type="button" class="pill-btn active" data-provider="gemini" aria-pressed="true">
+            <i class="bi bi-stars me-1"></i>Gemini
+          </button>
+          <button id="btn-provider-groq" type="button" class="pill-btn" data-provider="groq" aria-pressed="false">
+            <i class="bi bi-lightning-charge me-1"></i>Groq
+          </button>
         </div>
-      </details>
+        <select id="provider-select" class="visually-hidden" aria-hidden="true" tabindex="-1">
+          <option value="gemini">Gemini</option>
+          <option value="groq">Groq</option>
+        </select>
+      </div>
+
+      <div class="cmd-group cmd-group-actions ms-lg-auto">
+        <button id="btn-arm-toggle" type="button" class="btn btn-arm-switch" aria-pressed="false">
+          <i class="bi bi-shield-lock me-1"></i><span>Habilitar control</span>
+        </button>
+
+        <button id="btn-emergency-stop" type="button" class="btn btn-stop-priority" accesskey="s">
+          <i class="bi bi-stop-circle-fill me-1"></i>DETENER
+        </button>
+      </div>
     </section>
 
-    <div class="row g-3">
-      <!-- Columna izquierda: Captura de voz y propuesta -->
-      <div class="col-12 col-lg-6 d-flex flex-column gap-3">
-        <section class="panel-card" aria-label="Captura de voz">
-          <h2 class="panel-title">1. Captura de voz (máx. 8 s · 2 MB)</h2>
+    <!-- Grid principal de 2 columnas -->
+    <div class="row g-3 align-items-stretch">
+      <!-- Columna izquierda: Control por Voz -->
+      <div class="col-12 col-xl-6 d-flex">
+        <section class="iot-panel w-100 d-flex flex-column justify-content-between" aria-label="Control por Voz">
+          <div>
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+              <div>
+                <h2 class="panel-heading mb-0"><i class="bi bi-mic-fill me-1 text-purple-bright"></i> Control por Voz</h2>
+                <p class="small text-secondary mb-0">Dicta una sola instrucción en español para el vehículo (máx. 8 s · 2 MB).</p>
+              </div>
+              <span id="mic-ready-pill" class="mic-pill">
+                <span class="mic-dot"></span>
+                <span id="recording-status" aria-live="polite">Sistema desarmado</span>
+              </span>
+            </div>
 
-          <p class="small text-secondary mb-2">
-            <strong>Aviso de privacidad:</strong> al grabar, el audio corto se envía a través de tu servicio auxiliar en EC2 al proveedor de IA seleccionado (Gemini o Groq) para su transcripción e interpretación. No grabes a terceros.
-          </p>
+            <!-- Visualizador central de anillo + onda -->
+            <div class="voice-stage my-3">
+              <div id="mic-ring" class="mic-ring" aria-hidden="true">
+                <i class="bi bi-mic-fill"></i>
+              </div>
+              <canvas id="waveform-canvas" width="600" height="110" aria-label="Onda de audio en tiempo real"></canvas>
+              <div class="voice-timer-row">
+                <span class="small text-secondary">Duración de captura</span>
+                <span id="recording-timer" class="font-monospace small text-purple-bright">0.0 s / 8.0 s</span>
+              </div>
+              <div class="progress iot-progress" style="height: 5px;">
+                <div id="recording-progress-bar" class="progress-bar" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+              </div>
+            </div>
 
-          <div class="waveform-wrap mb-2">
-            <canvas id="waveform-canvas" width="520" height="82" aria-label="Onda de audio en tiempo real"></canvas>
+            <!-- Controles de grabación -->
+            <div class="row g-2 mb-3">
+              <div class="col-12 col-sm-4 d-grid">
+                <button id="btn-record" type="button" class="btn btn-purple-neon" disabled>
+                  <i class="bi bi-record-circle me-1"></i>Grabar
+                </button>
+              </div>
+              <div class="col-6 col-sm-4 d-grid">
+                <button id="btn-stop-record" type="button" class="btn btn-iot-outline" disabled>
+                  <i class="bi bi-check2 me-1"></i>Finalizar
+                </button>
+              </div>
+              <div class="col-6 col-sm-4 d-grid">
+                <button id="btn-cancel" type="button" class="btn btn-iot-ghost" disabled>
+                  <i class="bi bi-x-lg me-1"></i>Cancelar
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div class="d-flex justify-content-between align-items-center small mb-1">
-            <span id="recording-status" aria-live="polite">Sistema desarmado. Habilita el control antes de grabar.</span>
-            <span id="recording-timer" class="font-monospace text-info">0.0 s / 8.0 s</span>
-          </div>
-          <div class="progress mb-3" style="height: 6px; background: #1e293b;">
-            <div id="recording-progress-bar" class="progress-bar bg-info" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
-          </div>
+          <!-- Fallback de texto de prueba + aviso de privacidad -->
+          <div>
+            <div id="mic-fallback-banner" class="alert alert-warning py-2 px-3 small mb-2 d-none">
+              <strong>Modo alternativo sin micrófono:</strong> <span id="mic-fallback-reason"></span>
+            </div>
 
-          <div class="d-flex flex-wrap gap-2">
-            <button id="btn-record" type="button" class="btn btn-neon flex-grow-1" disabled>
-              🎙️ Grabar
-            </button>
-            <button id="btn-stop-record" type="button" class="btn btn-outline-info" disabled>
-              ⏹️ Finalizar
-            </button>
-            <button id="btn-cancel" type="button" class="btn btn-outline-secondary" disabled>
-              ✖ Cancelar
-            </button>
-          </div>
-
-          <!-- Fallback de texto de prueba cuando no hay micrófono o permiso denegado -->
-          <div id="mic-fallback-banner" class="alert alert-warning py-2 px-3 small mt-3 mb-2 d-none">
-            <strong>Modo alternativo sin micrófono:</strong> <span id="mic-fallback-reason"></span>
-          </div>
-
-          <div class="mt-3 pt-3 border-top border-secondary border-opacity-25">
-            <label for="text-fallback-input" class="form-label small text-warning mb-1">
-              Entrada de texto de prueba (alternativa identificada si no hay micrófono o permiso denegado)
+            <label for="text-fallback-input" class="form-label small text-secondary mb-1">
+              <i class="bi bi-keyboard me-1 text-gold"></i>Entrada de texto de prueba (si no hay micrófono o permiso denegado)
             </label>
-            <div class="input-group input-group-sm">
+            <div class="input-group input-group-sm mb-2">
               <input
                 id="text-fallback-input"
                 type="text"
                 maxlength="200"
-                class="form-control"
-                placeholder='Ej. "levanta el brazo un poco" o "avanza"'
+                class="form-control iot-input"
+                placeholder="Ej. avanza, girar izquierda, subir brazo, activar luz..."
               >
-              <button id="btn-send-fallback" type="button" class="btn btn-outline-warning" disabled>
-                Interpretar texto
+              <button id="btn-send-fallback" type="button" class="btn btn-outline-warning" disabled aria-label="Interpretar texto de prueba">
+                <i class="bi bi-send-fill me-1"></i>Probar
+              </button>
+            </div>
+
+            <p class="privacy-note mb-0">
+              <i class="bi bi-info-circle me-1"></i>Aviso: el audio grabado se envía al proveedor de IA seleccionado mediante el servicio auxiliar en EC2. No grabes a terceros.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Columna derecha: Propuesta IA arriba + Pestañas (Trazabilidad / Consola / Catálogo) abajo -->
+      <div class="col-12 col-xl-6 d-flex flex-column gap-3">
+        <!-- Tarjeta superior: Propuesta de Acción (IA) -->
+        <section class="iot-panel iot-panel-highlight" aria-label="Propuesta de Acción IA">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <h2 class="panel-heading mb-0"><i class="bi bi-magic me-1 text-gold"></i> Propuesta de Acción (IA)</h2>
+              <p class="small text-secondary mb-0">La IA propone únicamente; requiere confirmación explícita para enviar.</p>
+            </div>
+            <span class="chip-meta">Latencia IA: <strong id="ai-latency-text" class="text-purple-light">—</strong></span>
+          </div>
+
+          <div class="proposal-hero mb-3">
+            <div class="proposal-icon-box" aria-hidden="true">
+              <i class="bi bi-robot"></i>
+            </div>
+            <div class="flex-grow-1 min-w-0">
+              <div class="small text-secondary">Transcripción reconocida</div>
+              <div id="transcription-text" class="fw-semibold text-truncate mb-1">—</div>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <span id="proposal-code" class="proposal-main-code">Sin propuesta vigente</span>
+                <span id="proposal-numeric" class="chip-meta">—</span>
+                <span id="proposal-duration" class="chip-meta">—</span>
+              </div>
+            </div>
+          </div>
+
+          <details class="mb-3">
+            <summary class="small text-secondary" style="cursor:pointer;">Ver JSON validado del contrato</summary>
+            <pre id="proposal-json-pre" class="json-preview mt-2">{}</pre>
+          </details>
+
+          <div class="row g-2">
+            <div class="col-12 col-sm-8 d-grid">
+              <button id="btn-confirm" type="button" class="btn btn-confirm-gold" disabled>
+                <i class="bi bi-check-lg me-1"></i>Confirmar y enviar orden
+              </button>
+            </div>
+            <div class="col-12 col-sm-4 d-grid">
+              <button id="btn-reject-proposal" type="button" class="btn btn-iot-ghost" disabled>
+                Descartar
               </button>
             </div>
           </div>
         </section>
 
-        <section class="panel-card" aria-label="Propuesta IA y confirmación">
-          <h2 class="panel-title">2. Propuesta IA y confirmación explícita</h2>
-
-          <div class="row g-2 mb-3">
-            <div class="col-12">
-              <div class="trace-box">
-                <div class="trace-label">Transcripción reconocida</div>
-                <div id="transcription-text" class="fw-semibold">—</div>
-              </div>
-            </div>
-            <div class="col-12 col-sm-7">
-              <div class="trace-box">
-                <div class="trace-label">Intención y código real propuesto</div>
-                <div id="proposal-code" class="fw-bold text-warning">Sin propuesta vigente</div>
-                <div id="proposal-numeric" class="small text-secondary">—</div>
-              </div>
-            </div>
-            <div class="col-12 col-sm-5">
-              <div class="trace-box">
-                <div class="trace-label">Duración simulada / Latencia IA</div>
-                <div id="proposal-duration" class="fw-semibold">—</div>
-                <div class="small text-secondary">IA: <span id="ai-latency-text">—</span></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="mb-3">
-            <div class="trace-label">Propuesta JSON validada (la IA propone, nunca ejecuta)</div>
-            <pre id="proposal-json-pre" class="json-preview">{}</pre>
-          </div>
-
-          <div class="d-flex flex-wrap gap-2">
-            <button id="btn-confirm" type="button" class="btn btn-success flex-grow-1 fw-semibold" disabled>
-              ✔ Confirmar y enviar orden
+        <!-- Tarjeta inferior: Pestañas limpias -->
+        <section class="iot-panel flex-grow-1 d-flex flex-column" aria-label="Trazabilidad, Consola y Catálogo">
+          <div class="iot-tabs mb-2" role="tablist" aria-label="Vistas de diagnóstico">
+            <button
+              id="tab-btn-trace"
+              type="button"
+              class="iot-tab active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tab-pane-trace"
+              data-tab="trace"
+            >
+              <i class="bi bi-arrow-left-right me-1"></i>Trazabilidad (HTTP/WSS)
             </button>
-            <button id="btn-reject-proposal" type="button" class="btn btn-outline-danger" disabled>
-              Descartar propuesta
+            <button
+              id="tab-btn-console"
+              type="button"
+              class="iot-tab"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-pane-console"
+              data-tab="console"
+            >
+              <i class="bi bi-terminal me-1"></i>Consola
+            </button>
+            <button
+              id="tab-btn-catalog"
+              type="button"
+              class="iot-tab"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-pane-catalog"
+              data-tab="catalog"
+            >
+              <i class="bi bi-layers me-1"></i>Catálogo (13)
             </button>
           </div>
-        </section>
-      </div>
 
-      <!-- Columna derecha: Trazabilidad HTTP/WSS, Catálogo y Consola -->
-      <div class="col-12 col-lg-6 d-flex flex-column gap-3">
-        <section class="panel-card" aria-label="Trazabilidad REST y WebSocket">
-          <h2 class="panel-title">3. Trazabilidad separada: HTTP REST vs. Evento WSS</h2>
-          <div class="row g-2">
-            <div class="col-12">
-              <div class="trace-box">
-                <div class="d-flex justify-content-between align-items-center">
-                  <span class="trace-label">Aceptación HTTP REST (21 APIs)</span>
-                  <span class="small text-info">Latencia: <span id="http-latency-text">—</span></span>
-                </div>
-                <div id="http-status-text" class="small">Sin solicitudes enviadas.</div>
-              </div>
+          <!-- Pane 1: Trazabilidad -->
+          <div id="tab-pane-trace" class="tab-pane-content" role="tabpanel" aria-labelledby="tab-btn-trace">
+            <div class="trace-row">
+              <span class="trace-tag tag-http">HTTP</span>
+              <span id="http-status-text" class="trace-msg">Sin solicitudes REST enviadas.</span>
+              <span id="http-latency-text" class="trace-meta">—</span>
             </div>
-            <div class="col-12">
-              <div class="trace-box">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
-                  <span class="trace-label mb-0">Último evento WSS recibido</span>
-                  <span id="wss-correlation-badge" class="badge text-bg-secondary">Sin eventos</span>
-                </div>
-                <div id="wss-event-text" class="small font-monospace">Esperando eventos de wss://vehiculo-iot-api.duckdns.org/ws/vehiculos/1…</div>
-                <div class="small text-secondary mt-1">
-                  Nota: un HTTP 200 o un evento WSS confirman comunicación en AWS, <strong>no</strong> ejecución física del ESP8266.
-                </div>
-              </div>
+            <div class="trace-row">
+              <span class="trace-tag tag-wss">WSS</span>
+              <span id="wss-event-text" class="trace-msg">Esperando eventos de wss://vehiculo-iot-api.duckdns.org/ws/vehiculos/1…</span>
+            </div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+              <span id="wss-correlation-badge" class="badge text-bg-secondary">Sin eventos</span>
+              <span class="small text-secondary">HTTP/WSS confirman red AWS, <strong>no</strong> ejecución física.</span>
             </div>
           </div>
-        </section>
 
-        <section class="panel-card" aria-label="Catálogo real autorizado">
-          <h2 class="panel-title">4. Catálogo autorizado (Excavadora CAT-320)</h2>
-          <div id="catalog-pills" class="d-flex flex-wrap gap-2"></div>
-        </section>
-
-        <section class="panel-card flex-grow-1" aria-label="Consola de eventos">
-          <div class="d-flex justify-content-between align-items-center mb-2">
-            <h2 class="panel-title mb-0">5. Consola de trazabilidad (con hora)</h2>
-            <button id="btn-clear-console" type="button" class="btn btn-sm btn-outline-secondary py-0">Limpiar</button>
+          <!-- Pane 2: Consola con hora -->
+          <div id="tab-pane-console" class="tab-pane-content d-none" role="tabpanel" aria-labelledby="tab-btn-console">
+            <div class="d-flex justify-content-end mb-1">
+              <button id="btn-clear-console" type="button" class="btn btn-sm btn-iot-ghost py-0 px-2">Limpiar</button>
+            </div>
+            <div id="console-log" class="console-output" role="log" aria-live="polite"></div>
           </div>
-          <div id="console-log" class="console-output" role="log" aria-live="polite"></div>
+
+          <!-- Pane 3: Catálogo real -->
+          <div id="tab-pane-catalog" class="tab-pane-content d-none" role="tabpanel" aria-labelledby="tab-btn-catalog">
+            <p class="small text-secondary mb-2">Comandos autorizados consultados dinámicamente desde RDS (vehículo #1):</p>
+            <div id="catalog-pills" class="d-flex flex-wrap gap-2"></div>
+          </div>
         </section>
       </div>
     </div>
   </main>
 
-  <footer class="app-footer py-3 mt-4">
-    <div class="container-xl d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <footer class="iot-footer py-2 px-3 px-lg-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div>
         <strong>Claudia America Hernandez Jimenez</strong> (<code>L21200607</code>) · Internet de las Cosas (IoT) · 2026
       </div>
       <div>
-        Backend AWS: <code>vehiculo-iot-api.duckdns.org</code> · Integración futura con CONTROL (4.1)
+        Atajo parada prioritaria: <kbd>Esc</kbd> o <kbd>Espacio</kbd> · Integración futura: CONTROL (4.1) + 5.1 + 5.2
       </div>
     </div>
   </footer>
