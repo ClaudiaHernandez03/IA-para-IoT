@@ -237,45 +237,72 @@ export class VoiceUI {
     if (!canvas || !ctx) return;
 
     const { width, height } = canvas;
-    ctx.fillStyle = '#090a10';
-    ctx.fillRect(0, 0, width, height);
+    ctx.clearRect(0, 0, width, height);
 
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, height / 2);
-    ctx.lineTo(width, height / 2);
-    ctx.stroke();
+    const midY = height / 2;
+    const centerX = width / 2;
+    const ringGap = 62;
+    const barCount = 18;
+    const step = (centerX - ringGap - 16) / barCount;
 
-    ctx.strokeStyle = rms > 0.03 ? '#fbbf24' : '#c084fc';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    const sliceWidth = width / samples.length;
-    let x = 0;
-    for (let i = 0; i < samples.length; i += 1) {
-      const v = samples[i] / 128.0;
-      const y = (v * height) / 2;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-      x += sliceWidth;
+    for (let i = 0; i < barCount; i += 1) {
+      const sampleIdx = Math.floor((i / barCount) * samples.length);
+      const norm = Math.abs((samples[sampleIdx] - 128) / 128);
+      const envelope = Math.sin(((barCount - i) / barCount) * Math.PI * 0.85);
+      const barH = Math.max(6, Math.min(midY - 10, (norm * 135 + rms * 55) * (0.45 + envelope * 0.85)));
+
+      const color = rms > 0.03 ? '#fbbf24' : '#c084fc';
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.45 + (1 - i / barCount) * 0.55;
+
+      const offset = ringGap + i * step;
+      const barW = Math.max(3, step * 0.48);
+
+      // Barra derecha
+      ctx.beginPath();
+      ctx.roundRect(centerX + offset, midY - barH, barW, barH * 2, 3);
+      ctx.fill();
+
+      // Barra izquierda (espejo)
+      ctx.beginPath();
+      ctx.roundRect(centerX - offset - barW, midY - barH, barW, barH * 2, 3);
+      ctx.fill();
     }
-    ctx.lineTo(width, height / 2);
-    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   drawIdleWaveform() {
     const canvas = this.el.waveCanvas;
     const ctx = this.waveCtx;
     if (!canvas || !ctx) return;
+
     const { width, height } = canvas;
-    ctx.fillStyle = '#090a10';
-    ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = 'rgba(168, 85, 247, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(0, height / 2);
-    ctx.lineTo(width, height / 2);
-    ctx.stroke();
+    ctx.clearRect(0, 0, width, height);
+
+    const midY = height / 2;
+    const centerX = width / 2;
+    const ringGap = 62;
+    const barCount = 18;
+    const step = (centerX - ringGap - 16) / barCount;
+    const pattern = [0.75, 0.55, 0.9, 0.45, 0.7, 0.95, 0.5, 0.8, 0.4, 0.65, 0.35, 0.5, 0.3, 0.42, 0.24, 0.32, 0.18, 0.14];
+
+    for (let i = 0; i < barCount; i += 1) {
+      const barH = 8 + (pattern[i] || 0.2) * 32;
+      const offset = ringGap + i * step;
+      const barW = Math.max(3, step * 0.46);
+
+      ctx.fillStyle = i % 3 === 0 ? '#c084fc' : '#8b5cf6';
+      ctx.globalAlpha = 0.25 + (1 - i / barCount) * 0.45;
+
+      ctx.beginPath();
+      ctx.roundRect(centerX + offset, midY - barH, barW, barH * 2, 3);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.roundRect(centerX - offset - barW, midY - barH, barW, barH * 2, 3);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   renderProposal(proposal, rawPayload = null, aiLatencyMs = null) {
