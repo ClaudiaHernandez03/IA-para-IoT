@@ -56,7 +56,9 @@ class VoiceControlApp {
       onDispatchCommand: (cmd, isStop) => this._dispatchToAws(cmd, isStop),
       onStateChange: (state, meta) => this.ui.renderControllerState(state, meta),
       onProposalChange: (proposal) => {
-        if (!proposal) this.ui.renderProposal(null);
+        if (!proposal && !this.controller?.activeMovement && this.controller?.state !== CONTROLLER_STATES.CONFIRMADO) {
+          this.ui.renderProposal(null);
+        }
       },
       onKeepaliveChange: (active) => {
         if (active) {
@@ -563,6 +565,7 @@ class VoiceControlApp {
     this.ui.renderProposal(proposal, rawPayload, latencyMs);
 
     const execResult = await this.controller.confirmProposal();
+    this.ui.renderProposal(proposal, rawPayload, latencyMs);
     if (execResult?.localSimulated) {
       this.ui.renderHttpResult({
         ok: true,
@@ -683,6 +686,7 @@ class VoiceControlApp {
 
     // Ejecución automática manos libres al validar la orden
     const execResult = await this.controller.confirmProposal();
+    this.ui.renderProposal(proposal, rawPayload, latencyMs);
     if (execResult?.localSimulated) {
       this.ui.renderHttpResult({
         ok: true,
@@ -752,6 +756,7 @@ class VoiceControlApp {
     this.apiClient.abortPending();
     this.vadPhase = 'wake';
     await this.controller.triggerEmergencyStop(reason);
+    this.ui.renderProposal(null);
     if (this.handsFreeActive) {
       this.ui.setAlexaListeningState('listening', 'Detenido · Di "Excavadora"…');
       this.wakeWordListener.resume();
