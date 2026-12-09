@@ -139,8 +139,8 @@ class TestVoiceInterpretEndpoint(unittest.IsolatedAsyncioTestCase):
         body = resp.json()
         self.assertTrue(body["valido"])
         self.assertEqual(body["codigo"], "MOVER_BRAZO_ARRIBA")
-        self.assertEqual(body["codigo_numerico"], 1)
-        self.assertEqual(body["id_comando"], 1)
+        self.assertEqual(body["codigo_numerico"], 5)
+        self.assertEqual(body["id_comando"], 5)
         self.assertEqual(body["duracion_ms"], 600)
 
     async def test_handles_provider_429_gracefully(self) -> None:

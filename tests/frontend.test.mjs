@@ -16,18 +16,18 @@ import { classifyWsEvent, correlateWsEvent } from '../frontend/js/ws-client.js';
 import { AiClient } from '../frontend/js/ai-client.js';
 
 const MOCK_RDS_COMMANDS = [
-  { id_comando: 1, codigo: 1, nombre: 'Mover brazo arriba', activo: 1 },
-  { id_comando: 2, codigo: 2, nombre: 'Girar izquierda', activo: 1 },
-  { id_comando: 3, codigo: 3, nombre: 'Mover brazo abajo', activo: 1 },
+  { id_comando: 1, codigo: 1, nombre: 'Avanzar', activo: 1 },
+  { id_comando: 2, codigo: 2, nombre: 'Retroceder', activo: 1 },
+  { id_comando: 3, codigo: 3, nombre: 'Girar izquierda', activo: 1 },
   { id_comando: 4, codigo: 4, nombre: 'Girar derecha', activo: 1 },
-  { id_comando: 5, codigo: 5, nombre: 'Velocidad', activo: 1 },
-  { id_comando: 6, codigo: 6, nombre: 'Sonido', activo: 1 },
-  { id_comando: 7, codigo: 7, nombre: 'Demo', activo: 1 },
-  { id_comando: 8, codigo: 8, nombre: 'Luz', activo: 1 },
-  { id_comando: 9, codigo: 9, nombre: 'Avanzar', activo: 1 },
-  { id_comando: 10, codigo: 10, nombre: 'Girar torre izquierda', activo: 1 },
-  { id_comando: 11, codigo: 11, nombre: 'Retroceder', activo: 1 },
-  { id_comando: 12, codigo: 12, nombre: 'Girar torre derecha', activo: 1 }
+  { id_comando: 5, codigo: 5, nombre: 'Mover brazo arriba', activo: 1 },
+  { id_comando: 6, codigo: 6, nombre: 'Mover brazo abajo', activo: 1 },
+  { id_comando: 7, codigo: 7, nombre: 'Girar torre izquierda', activo: 1 },
+  { id_comando: 8, codigo: 8, nombre: 'Girar torre derecha', activo: 1 },
+  { id_comando: 9, codigo: 9, nombre: 'Velocidad', activo: 1 },
+  { id_comando: 10, codigo: 10, nombre: 'Luz', activo: 1 },
+  { id_comando: 11, codigo: 11, nombre: 'Sonido', activo: 1 },
+  { id_comando: 12, codigo: 12, nombre: 'Demo', activo: 1 }
 ];
 
 test('Catálogo RDS: extrae resultados[] y resuelve los 12 movimientos + DETENER', () => {
@@ -36,9 +36,10 @@ test('Catálogo RDS: extrae resultados[] y resuelve los 12 movimientos + DETENER
 
   const catalog = resolveCatalogFromRds(list);
   assert.equal(catalog.AVANZAR.disponible, true);
-  assert.equal(catalog.AVANZAR.codigo_numerico, 9);
+  assert.equal(catalog.AVANZAR.codigo_numerico, 1);
   assert.equal(catalog.DETENER.disponible, true);
   assert.equal(catalog.DETENER.codigo_numerico, 0);
+  assert.equal(catalog.DETENER.id_comando, 13);
 });
 
 test('Validación JSON sintético (11.2): rechaza códigos inventados, rangos inválidos, tipos erróneos, negaciones y múltiples órdenes', () => {
@@ -198,24 +199,24 @@ test('Seguridad ante desconexión WSS y página oculta: desarma e invalida propu
 });
 
 test('WSS: filtra por vehículo y correlaciona evento con última solicitud HTTP', () => {
-  const okClass = classifyWsEvent({ tipo: 'movimiento_individual', id_vehiculo: 1, codigo: 9 }, 1);
+  const okClass = classifyWsEvent({ tipo: 'movimiento_individual', id_vehiculo: 1, codigo: 1 }, 1);
   assert.equal(okClass.accepted, true);
 
-  const otherVeh = classifyWsEvent({ tipo: 'movimiento_individual', id_vehiculo: 99, codigo: 9 }, 1);
+  const otherVeh = classifyWsEvent({ tipo: 'movimiento_individual', id_vehiculo: 99, codigo: 1 }, 1);
   assert.equal(otherVeh.accepted, false);
   assert.equal(otherVeh.reason, 'OTRO_VEHICULO');
 
   const corr = correlateWsEvent(
     {
       tipo: 'movimiento_individual',
-      codigo: 9,
-      id_comando: 9,
+      codigo: 1,
+      id_comando: 1,
       origen: APP_CONFIG.COMMAND_ORIGIN,
       timestamp: '2026-12-03T12:00:01.000Z'
     },
     {
-      codigo_numerico: 9,
-      id_comando: 9,
+      codigo_numerico: 1,
+      id_comando: 1,
       origen: APP_CONFIG.COMMAND_ORIGIN,
       sentAtEpochMs: Date.parse('2026-12-03T12:00:00.800Z')
     }

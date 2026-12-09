@@ -58,18 +58,18 @@ export const APP_CONFIG = Object.freeze({
 
   // 5. Catálogo real de comandos (clave simbólica IA <-> código real en RDS)
   CATALOG: Object.freeze({
-    MOVER_BRAZO_ARRIBA:    { codigo: 'MOVER_BRAZO_ARRIBA',    codigo_numerico: 1,  id_comando: 1,  nombre: 'Mover brazo arriba',    tipo: 'mecanismo' },
-    GIRAR_IZQUIERDA:       { codigo: 'GIRAR_IZQUIERDA',       codigo_numerico: 2,  id_comando: 2,  nombre: 'Girar izquierda',       tipo: 'desplazamiento' },
-    MOVER_BRAZO_ABAJO:     { codigo: 'MOVER_BRAZO_ABAJO',     codigo_numerico: 3,  id_comando: 3,  nombre: 'Mover brazo abajo',     tipo: 'mecanismo' },
+    AVANZAR:               { codigo: 'AVANZAR',               codigo_numerico: 1,  id_comando: 1,  nombre: 'Avanzar',               tipo: 'desplazamiento' },
+    RETROCEDER:            { codigo: 'RETROCEDER',            codigo_numerico: 2,  id_comando: 2,  nombre: 'Retroceder',            tipo: 'desplazamiento' },
+    GIRAR_IZQUIERDA:       { codigo: 'GIRAR_IZQUIERDA',       codigo_numerico: 3,  id_comando: 3,  nombre: 'Girar izquierda',       tipo: 'desplazamiento' },
     GIRAR_DERECHA:         { codigo: 'GIRAR_DERECHA',         codigo_numerico: 4,  id_comando: 4,  nombre: 'Girar derecha',         tipo: 'desplazamiento' },
-    VELOCIDAD:             { codigo: 'VELOCIDAD',             codigo_numerico: 5,  id_comando: 5,  nombre: 'Velocidad',             tipo: 'auxiliar' },
-    SONIDO:                { codigo: 'SONIDO',                codigo_numerico: 6,  id_comando: 6,  nombre: 'Sonido',                tipo: 'mecanismo' },
-    DEMO:                  { codigo: 'DEMO',                  codigo_numerico: 7,  id_comando: 7,  nombre: 'Demo',                  tipo: 'secuencia' },
-    LUZ:                   { codigo: 'LUZ',                   codigo_numerico: 8,  id_comando: 8,  nombre: 'Luz',                   tipo: 'mecanismo' },
-    AVANZAR:               { codigo: 'AVANZAR',               codigo_numerico: 9,  id_comando: 9,  nombre: 'Avanzar',               tipo: 'desplazamiento' },
-    GIRAR_TORRE_IZQUIERDA: { codigo: 'GIRAR_TORRE_IZQUIERDA', codigo_numerico: 10, id_comando: 10, nombre: 'Girar torre izquierda', tipo: 'mecanismo' },
-    RETROCEDER:            { codigo: 'RETROCEDER',            codigo_numerico: 11, id_comando: 11, nombre: 'Retroceder',            tipo: 'desplazamiento' },
-    GIRAR_TORRE_DERECHA:   { codigo: 'GIRAR_TORRE_DERECHA',   codigo_numerico: 12, id_comando: 12, nombre: 'Girar torre derecha',   tipo: 'mecanismo' },
+    MOVER_BRAZO_ARRIBA:    { codigo: 'MOVER_BRAZO_ARRIBA',    codigo_numerico: 5,  id_comando: 5,  nombre: 'Mover brazo arriba',    tipo: 'mecanismo' },
+    MOVER_BRAZO_ABAJO:     { codigo: 'MOVER_BRAZO_ABAJO',     codigo_numerico: 6,  id_comando: 6,  nombre: 'Mover brazo abajo',     tipo: 'mecanismo' },
+    GIRAR_TORRE_IZQUIERDA: { codigo: 'GIRAR_TORRE_IZQUIERDA', codigo_numerico: 7,  id_comando: 7,  nombre: 'Girar torre izquierda', tipo: 'mecanismo' },
+    GIRAR_TORRE_DERECHA:   { codigo: 'GIRAR_TORRE_DERECHA',   codigo_numerico: 8,  id_comando: 8,  nombre: 'Girar torre derecha',   tipo: 'mecanismo' },
+    VELOCIDAD:             { codigo: 'VELOCIDAD',             codigo_numerico: 9,  id_comando: 9,  nombre: 'Velocidad',             tipo: 'auxiliar' },
+    LUZ:                   { codigo: 'LUZ',                   codigo_numerico: 10, id_comando: 10, nombre: 'Luz',                   tipo: 'mecanismo' },
+    SONIDO:                { codigo: 'SONIDO',                codigo_numerico: 11, id_comando: 11, nombre: 'Sonido',                tipo: 'mecanismo' },
+    DEMO:                  { codigo: 'DEMO',                  codigo_numerico: 12, id_comando: 12, nombre: 'Demo',                  tipo: 'secuencia' },
     DETENER:               { codigo: 'DETENER',               codigo_numerico: 0,  id_comando: 13, nombre: 'Detener',               tipo: 'seguridad' }
   }),
 
