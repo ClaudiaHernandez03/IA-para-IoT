@@ -433,168 +433,275 @@ export function speakConfirmation(text = 'Te escucho') {
 }
 
 /**
- * Escucha continua tipo Alexa usando Web Speech API local (sin consumir cuota Groq)
- * para detectar la palabra de activación "excavadora" y comandos rápidos de parada.
+ * Escucha continua tipo Alexa basada en micrófono real (getUserMedia + AnalyserNode VAD)
+ * + MediaRecorder. Anima la onda en tiempo real y solo captura fragmentos cuando detecta voz,
+ * evitando depender de webkitSpeechRecognition del navegador.
  */
 export class WakeWordListener {
   constructor({
-    onWakeWord = null,
-    onStopWord = null,
-    onInterim = null,
+    onUtterance = null,
+    onWaveform = null,
+    onSpeechStart = null,
     onStatusChange = null,
     onError = null
   } = {}) {
-    this.onWakeWord = onWakeWord;
-    this.onStopWord = onStopWord;
-    this.onInterim = onInterim;
+    this.onUtterance = onUtterance;
+    this.onWaveform = onWaveform;
+    this.onSpeechStart = onSpeechStart;
     this.onStatusChange = onStatusChange;
     this.onError = onError;
 
     this.active = false;
     this.paused = false;
-    this.allowDirectStop = false;
-    this.recognition = null;
-    this.restartTimerId = null;
-    this.lastTriggerAt = 0;
+    this.stream = null;
+    this.audioContext = null;
+    this.analyser = null;
+    this.rafId = null;
+
+    this.recorder = null;
+    this.chunks = [];
+    this.isCapturing = false;
+    this.captureStartedAt = 0;
+    this.lastSpeechAt = 0;
+    this.speechFrames = 0;
+    this.peakRms = 0;
+    this.selectedMime = '';
   }
 
-  setAllowDirectStop(allowed) {
-    this.allowDirectStop = Boolean(allowed);
-  }
-
-  start() {
-    if (!checkWakeWordSupport()) {
-      this.onError?.('Este navegador no soporta detección continua de palabra clave ("excavadora"). Usa Chrome o Edge.', 'UNSUPPORTED_SPEECH');
+  async start() {
+    if (this.active) return true;
+    const support = checkAudioSupport();
+    if (!support.supported) {
+      this.onError?.(support.reason, 'UNSUPPORTED');
       return false;
     }
+
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+    } catch (err) {
+      const name = err?.name || 'Error';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        this.onError?.('Permiso de micrófono denegado. Habilítalo en el navegador.', 'PERMISSION_DENIED');
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        this.onError?.('No se detectó ningún micrófono disponible.', 'NO_MICROPHONE');
+      } else {
+        this.onError?.(`No fue posible acceder al micrófono (${name}): ${err?.message || ''}`, 'MIC_ERROR');
+      }
+      return false;
+    }
+
+    this.selectedMime = selectSupportedMimeType();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      this._releaseStream();
+      this.onError?.('Este navegador no soporta AudioContext para detección de voz.', 'UNSUPPORTED');
+      return false;
+    }
+
+    try {
+      this.audioContext = new AudioCtx();
+      if (this.audioContext.state === 'suspended') {
+        await this.audioContext.resume();
+      }
+      const source = this.audioContext.createMediaStreamSource(this.stream);
+      this.analyser = this.audioContext.createAnalyser();
+      this.analyser.fftSize = 256;
+      source.connect(this.analyser);
+    } catch (err) {
+      this._releaseAll();
+      this.onError?.(`No se pudo iniciar el analizador de audio: ${err?.message || err}`, 'MIC_ERROR');
+      return false;
+    }
+
     this.active = true;
     this.paused = false;
-    this._startRecognition();
+    this._startMonitorLoop();
     this.onStatusChange?.('listening');
     return true;
   }
 
   pause() {
     this.paused = true;
-    this._clearRestartTimer();
-    this._stopRecognition();
+    this._abortCapture();
   }
 
   resume() {
     if (!this.active) return;
     this.paused = false;
-    this._clearRestartTimer();
-    this.restartTimerId = setTimeout(() => {
-      if (this.active && !this.paused) {
-        this._startRecognition();
-        this.onStatusChange?.('listening');
-      }
-    }, 260);
+    this.speechFrames = 0;
   }
 
   stop() {
     this.active = false;
     this.paused = false;
-    this._clearRestartTimer();
-    this._stopRecognition();
+    this._abortCapture();
+    this._releaseAll();
     this.onStatusChange?.('idle');
   }
 
-  _startRecognition() {
-    if (this.recognition || !this.active || this.paused) return;
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) return;
+  _startMonitorLoop() {
+    const buffer = new Uint8Array(this.analyser.frequencyBinCount);
+    const tick = () => {
+      if (!this.active || !this.analyser) return;
+      this.analyser.getByteTimeDomainData(buffer);
 
-    const rec = new SpeechRec();
-    rec.lang = 'es-MX';
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-
-    rec.onresult = (event) => {
-      if (!this.active || this.paused) return;
-      const now = Date.now();
-      if (now - this.lastTriggerAt < 900) return;
-
-      let latestRaw = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const raw = event.results[i][0]?.transcript || '';
-        latestRaw = raw;
-        const transcript = normalizeSpeech(raw);
-        if (!transcript) continue;
-
-        if (this.allowDirectStop && DIRECT_STOP_REGEX.test(transcript)) {
-          this.lastTriggerAt = now;
-          this.onStopWord?.(transcript);
-          return;
-        }
-
-        if (WAKE_WORD_REGEX.test(transcript)) {
-          this.lastTriggerAt = now;
-          this.pause();
-          this.onWakeWord?.(transcript);
-          return;
-        }
+      let sumSquares = 0;
+      for (let i = 0; i < buffer.length; i += 1) {
+        const centered = (buffer[i] - 128) / 128;
+        sumSquares += centered * centered;
       }
-      if (latestRaw.trim()) {
-        this.onInterim?.(latestRaw.trim());
+      const rms = Math.sqrt(sumSquares / buffer.length);
+
+      if (!this.paused) {
+        this.onWaveform?.(buffer, rms);
+        this._processVadSample(rms);
       }
+
+      this.rafId = requestAnimationFrame(tick);
     };
+    this.rafId = requestAnimationFrame(tick);
+  }
 
-    rec.onerror = (event) => {
-      const err = event?.error || 'unknown';
-      if (err === 'no-speech' || err === 'aborted') {
+  _processVadSample(rms) {
+    const now = performance.now();
+    const speechThreshold = 0.022;
+    const sustainThreshold = 0.015;
+
+    if (!this.isCapturing) {
+      if (rms >= speechThreshold) {
+        this.speechFrames += 1;
+        if (this.speechFrames >= 3) {
+          this.speechFrames = 0;
+          this._beginCapture(rms);
+        }
+      } else {
+        this.speechFrames = 0;
+      }
+      return;
+    }
+
+    if (rms > this.peakRms) this.peakRms = rms;
+    if (rms >= sustainThreshold) {
+      this.lastSpeechAt = now;
+    }
+
+    const elapsed = now - this.captureStartedAt;
+    const silenceElapsed = now - this.lastSpeechAt;
+    if ((elapsed >= 550 && silenceElapsed >= 800) || elapsed >= 4500) {
+      this._finishCapture();
+    }
+  }
+
+  _beginCapture(initialRms) {
+    if (!this.stream || this.isCapturing) return;
+    this.chunks = [];
+    this.peakRms = initialRms;
+    this.captureStartedAt = performance.now();
+    this.lastSpeechAt = this.captureStartedAt;
+    this.isCapturing = true;
+
+    try {
+      this.recorder = this.selectedMime
+        ? new MediaRecorder(this.stream, { mimeType: this.selectedMime })
+        : new MediaRecorder(this.stream);
+    } catch {
+      this.isCapturing = false;
+      return;
+    }
+
+    this.recorder.addEventListener('dataavailable', (event) => {
+      if (event.data && event.data.size > 0) {
+        this.chunks.push(event.data);
+      }
+    });
+
+    this.recorder.addEventListener('stop', () => {
+      const wasActive = this.active && !this.paused;
+      const durationMs = Math.max(0, Math.round(performance.now() - this.captureStartedAt));
+      const mimeType = this.recorder?.mimeType || this.selectedMime || 'audio/webm';
+      const chunksCopy = [...this.chunks];
+      const peakRms = this.peakRms;
+      this.recorder = null;
+      this.chunks = [];
+      this.isCapturing = false;
+
+      if (!wasActive || chunksCopy.length === 0 || durationMs < 350) {
         return;
       }
-      if (err === 'not-allowed' || err === 'service-not-allowed') {
-        this.stop();
-        this.onError?.('Permiso de micrófono denegado para escucha continua.', 'PERMISSION_DENIED');
-        return;
-      }
-      if (err === 'network' || err === 'language-not-supported' || err === 'audio-capture') {
-        this.stop();
-        this.onError?.(`El reconocimiento continuo del navegador devolvió "${err}".`, `SPEECH_${err.toUpperCase()}`);
-      }
-    };
 
-    rec.onend = () => {
-      this.recognition = null;
-      if (this.active && !this.paused) {
-        this._clearRestartTimer();
-        this.restartTimerId = setTimeout(() => {
-          if (this.active && !this.paused) {
-            this._startRecognition();
-          }
-        }, 250);
-      }
-    };
+      const blob = new Blob(chunksCopy, { type: mimeType });
+      if (blob.size === 0 || blob.size > APP_CONFIG.MAX_AUDIO_BYTES) return;
 
-    this.recognition = rec;
-    try {
-      rec.start();
-    } catch {
-      this.recognition = null;
+      this.pause();
+      this.onUtterance?.({
+        blob,
+        mimeType: mimeType.split(';')[0].trim(),
+        durationMs,
+        peakRms
+      });
+    });
+
+    this.onSpeechStart?.();
+    this.recorder.start(200);
+  }
+
+  _finishCapture() {
+    if (!this.isCapturing || !this.recorder) return;
+    if (this.recorder.state !== 'inactive') {
+      try {
+        this.recorder.stop();
+      } catch {
+        this.isCapturing = false;
+      }
     }
   }
 
-  _stopRecognition() {
-    if (!this.recognition) return;
-    const rec = this.recognition;
-    this.recognition = null;
-    try {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      rec.stop();
-    } catch {
-      // Ignorar
+  _abortCapture() {
+    this.isCapturing = false;
+    if (this.recorder && this.recorder.state !== 'inactive') {
+      try {
+        this.recorder.stop();
+      } catch {
+        // Ignorar
+      }
+    }
+    this.recorder = null;
+    this.chunks = [];
+  }
+
+  _releaseStream() {
+    if (this.stream) {
+      for (const track of this.stream.getTracks()) {
+        try { track.stop(); } catch {}
+      }
+      this.stream = null;
     }
   }
 
-  _clearRestartTimer() {
-    if (this.restartTimerId) {
-      clearTimeout(this.restartTimerId);
-      this.restartTimerId = null;
+  _releaseAll() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
+    this._releaseStream();
+    if (this.audioContext) {
+      try { this.audioContext.close(); } catch {}
+      this.audioContext = null;
+    }
+    this.analyser = null;
   }
+}
+
+export function matchesWakeWord(text) {
+  return WAKE_WORD_REGEX.test(normalizeSpeech(text));
+}
+
+export function matchesStopWord(text) {
+  return DIRECT_STOP_REGEX.test(normalizeSpeech(text));
 }
