@@ -360,7 +360,7 @@ export class AudioManager {
   }
 }
 
-const WAKE_WORD_REGEX = /\b(excavadora|escavadora|escarabadora|excabadora)\b/i;
+const WAKE_WORD_REGEX = /\b(excavadora?|escavadora?|ex\s*cabadora|es\s*cavadora)\b/i;
 const DIRECT_STOP_REGEX = /\b(para|parar|detente|detener|deten|alto|stop)\b/i;
 
 function normalizeSpeech(text) {
@@ -440,11 +440,13 @@ export class WakeWordListener {
   constructor({
     onWakeWord = null,
     onStopWord = null,
+    onInterim = null,
     onStatusChange = null,
     onError = null
   } = {}) {
     this.onWakeWord = onWakeWord;
     this.onStopWord = onStopWord;
+    this.onInterim = onInterim;
     this.onStatusChange = onStatusChange;
     this.onError = onError;
 
@@ -514,8 +516,11 @@ export class WakeWordListener {
       const now = Date.now();
       if (now - this.lastTriggerAt < 900) return;
 
+      let latestRaw = '';
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const transcript = normalizeSpeech(event.results[i][0]?.transcript || '');
+        const raw = event.results[i][0]?.transcript || '';
+        latestRaw = raw;
+        const transcript = normalizeSpeech(raw);
         if (!transcript) continue;
 
         if (this.allowDirectStop && DIRECT_STOP_REGEX.test(transcript)) {
@@ -531,13 +536,24 @@ export class WakeWordListener {
           return;
         }
       }
+      if (latestRaw.trim()) {
+        this.onInterim?.(latestRaw.trim());
+      }
     };
 
     rec.onerror = (event) => {
       const err = event?.error || 'unknown';
+      if (err === 'no-speech' || err === 'aborted') {
+        return;
+      }
       if (err === 'not-allowed' || err === 'service-not-allowed') {
         this.stop();
         this.onError?.('Permiso de micrófono denegado para escucha continua.', 'PERMISSION_DENIED');
+        return;
+      }
+      if (err === 'network' || err === 'language-not-supported' || err === 'audio-capture') {
+        this.stop();
+        this.onError?.(`El reconocimiento continuo del navegador devolvió "${err}".`, `SPEECH_${err.toUpperCase()}`);
       }
     };
 

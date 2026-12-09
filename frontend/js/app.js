@@ -23,8 +23,10 @@ class VoiceControlApp {
     this.ui = new VoiceUI();
     this.lastDispatchedRequest = null;
     this.controlSessionId = `voice_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    this.selectedProvider = localStorage.getItem(STORAGE_KEYS.PROVIDER) || APP_CONFIG.DEFAULT_PROVIDER;
+    this.selectedProvider = APP_CONFIG.DEFAULT_PROVIDER;
+    localStorage.setItem(STORAGE_KEYS.PROVIDER, this.selectedProvider);
     this.handsFreeActive = false;
+    this.directFallbackMode = false;
 
     const savedAiUrl = localStorage.getItem(STORAGE_KEYS.AI_URL) || APP_CONFIG.DEFAULT_AI_SERVICE_URL;
     const savedAiToken = localStorage.getItem(STORAGE_KEYS.AI_TOKEN) || '';
@@ -77,6 +79,7 @@ class VoiceControlApp {
     this.wakeWordListener = new WakeWordListener({
       onWakeWord: (transcript) => this._handleWakeWordTriggered(transcript),
       onStopWord: (transcript) => this._handleVoiceStopTriggered(transcript),
+      onInterim: (raw) => this.ui.setAlexaListeningState('listening', `Oyendo: "${raw.slice(0, 28)}"`),
       onError: (reason, code) => this._handleAudioError(reason, code)
     });
 
@@ -378,13 +381,40 @@ class VoiceControlApp {
       return;
     }
 
+    // Si en este navegador SpeechRecognition falló (ej. Brave 'network' o Firefox), usar captura directa con "Te escucho"
+    if (this.directFallbackMode) {
+      await this._startDirectCommandCapture();
+      return;
+    }
+
     const started = this.wakeWordListener.start();
-    if (!started) return;
+    if (!started) {
+      this.directFallbackMode = true;
+      await this._startDirectCommandCapture();
+      return;
+    }
     this.handsFreeActive = true;
     this.wakeWordListener.setAllowDirectStop(Boolean(this.controller.activeMovement));
     this.ui.showAlert('', 'info');
     this.ui.setAlexaListeningState('listening', 'Esperando "Excavadora"…');
     this.ui.appendLog('Escucha continua activada. Di "Excavadora" para hablar.', 'ok');
+  }
+
+  async _startDirectCommandCapture() {
+    this.ui.setAlexaListeningState('awake', '¡Te escucho! Di tu orden…');
+    this.ui.showAlert('¡Te escucho! Dicta tu instrucción ahora (se detendrá sola al terminar de hablar).', 'info');
+    await speakConfirmation('Te escucho');
+    const gate = this.controller.beginRecording();
+    if (!gate.ok) {
+      this.ui.showAlert(gate.reason, 'warning');
+      this.ui.setAlexaListeningState('idle', 'Micrófono listo');
+      return;
+    }
+    const ok = await this.audioManager.start({ autoStopOnSilence: true });
+    if (!ok) {
+      this.controller.cancelCurrent('No se pudo iniciar la captura de voz.');
+      this.ui.setAlexaListeningState('idle', 'Micrófono listo');
+    }
   }
 
   async _handleWakeWordTriggered(transcript) {
@@ -544,7 +574,16 @@ class VoiceControlApp {
 
   _handleAudioError(reason, code) {
     this.ui.appendLog(`Audio (${code}): ${reason}`, 'error');
+    if (String(code).startsWith('SPEECH_') || code === 'UNSUPPORTED_SPEECH') {
+      this.handsFreeActive = false;
+      this.directFallbackMode = true;
+      this.ui.appendLog('Activando modo directo: toca el micrófono, espera "Te escucho" y dicta tu orden.', 'warn');
+      this._startDirectCommandCapture();
+      return;
+    }
     if (code === 'PERMISSION_DENIED' || code === 'NO_MICROPHONE' || code === 'UNSUPPORTED') {
+      this.handsFreeActive = false;
+      this.ui.setAlexaListeningState('idle', 'Sin micrófono');
       this.ui.showFallbackNotice(reason);
     }
     this.ui.showAlert(reason, 'warning');
