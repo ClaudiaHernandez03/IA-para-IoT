@@ -74,6 +74,12 @@ export const APP_CONFIG = Object.freeze({
   }),
 
   // 6. Límites de audio, propuesta IA y red
+  EXECUTION_MODES: Object.freeze({
+    CONTINUOUS: 'CONTINUOUS',
+    BOUNDED_PULSE: 'BOUNDED_PULSE'
+  }),
+  EXECUTION_MODE: 'CONTINUOUS',
+  WS_KEEPALIVE_INTERVAL_MS: 5000,
   MAX_AUDIO_BYTES: 2 * 1024 * 1024,
   MAX_AUDIO_DURATION_MS: 8000,
   MIN_AUDIO_DURATION_MS: 300,

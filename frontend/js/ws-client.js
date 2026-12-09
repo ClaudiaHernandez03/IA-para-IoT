@@ -15,12 +15,14 @@ export const WS_STATES = Object.freeze({
 export class WsClient {
   constructor({
     vehicleId = APP_CONFIG.VEHICLE_ID,
+    controlSessionId = null,
     maxReconnectAttempts = APP_CONFIG.WS_MAX_RECONNECT_ATTEMPTS,
     onStateChange = null,
     onEvent = null,
     onLog = null
   } = {}) {
     this.vehicleId = vehicleId;
+    this.controlSessionId = controlSessionId;
     this.maxReconnectAttempts = maxReconnectAttempts;
     this.onStateChange = onStateChange;
     this.onEvent = onEvent;
@@ -30,6 +32,7 @@ export class WsClient {
     this.state = WS_STATES.DISCONNECTED;
     this.reconnectAttempts = 0;
     this.reconnectTimerId = null;
+    this.keepaliveTimerId = null;
     this.manualClose = false;
   }
 
@@ -56,6 +59,14 @@ export class WsClient {
     this.socket.addEventListener('open', () => {
       this.reconnectAttempts = 0;
       this.updateState(WS_STATES.ONLINE, { url: wsUrl });
+      if (this.controlSessionId) {
+        this.socket.send(JSON.stringify({
+          tipo: 'identificar',
+          rol: 'controlador',
+          sesion_control: this.controlSessionId,
+          id_vehiculo: this.vehicleId
+        }));
+      }
       this.log('Sesión WSS abierta con AWS.', 'ws');
     });
 
@@ -69,6 +80,7 @@ export class WsClient {
 
     this.socket.addEventListener('close', (event) => {
       this.socket = null;
+      this.stopKeepalive();
       this.updateState(WS_STATES.DISCONNECTED, { code: event.code, wasClean: event.wasClean });
       this.log(`WebSocket cerrado (código ${event.code}).`, 'ws');
       if (!this.manualClose) {
@@ -91,14 +103,34 @@ export class WsClient {
 
   sendPing() {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({ tipo: 'ping' }));
+      this.socket.send(JSON.stringify({
+        tipo: 'ping',
+        rol: 'controlador',
+        sesion_control: this.controlSessionId || undefined
+      }));
       return true;
     }
     return false;
   }
 
+  startKeepalive(intervalMs = APP_CONFIG.WS_KEEPALIVE_INTERVAL_MS || 5000) {
+    this.stopKeepalive();
+    this.sendPing();
+    this.keepaliveTimerId = setInterval(() => {
+      this.sendPing();
+    }, intervalMs);
+  }
+
+  stopKeepalive() {
+    if (this.keepaliveTimerId) {
+      clearInterval(this.keepaliveTimerId);
+      this.keepaliveTimerId = null;
+    }
+  }
+
   disconnect() {
     this.manualClose = true;
+    this.stopKeepalive();
     this.clearReconnectTimer();
     if (this.socket) {
       try {

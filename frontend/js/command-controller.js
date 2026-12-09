@@ -155,14 +155,18 @@ export class CommandController {
     onDispatchCommand = null,
     onStateChange = null,
     onProposalChange = null,
+    onKeepaliveChange = null,
     onLog = null,
-    proposalTtlMs = APP_CONFIG.PROPOSAL_TTL_MS
+    proposalTtlMs = APP_CONFIG.PROPOSAL_TTL_MS,
+    executionMode = APP_CONFIG.EXECUTION_MODE
   } = {}) {
     this.onDispatchCommand = onDispatchCommand;
     this.onStateChange = onStateChange;
     this.onProposalChange = onProposalChange;
+    this.onKeepaliveChange = onKeepaliveChange;
     this.onLog = onLog;
     this.proposalTtlMs = proposalTtlMs;
+    this.executionMode = executionMode;
 
     this.mode = CONTROL_MODES.LOCAL;
     this.state = CONTROLLER_STATES.DESARMADO;
@@ -337,7 +341,18 @@ export class CommandController {
       return { ok: false, error: 'Ya existe una solicitud HTTP en vuelo.' };
     }
     if (this.activeMovement && this.pendingProposal.codigo !== 'DETENER') {
-      return { ok: false, error: 'Ya hay un movimiento activo. Espera a que concluya o presiona DETENER.' };
+      if (this.executionMode !== APP_CONFIG.EXECUTION_MODES.CONTINUOUS) {
+        return { ok: false, error: 'Ya existe un movimiento activo. Espera a que concluya o presiona DETENER.' };
+      }
+      // Transición segura en modo continuo: detener el movimiento previo antes de iniciar el nuevo
+      this.onKeepaliveChange?.(false);
+      this.activeMovement = null;
+      if (this.mode === CONTROL_MODES.RED && this.restReachable && typeof this.onDispatchCommand === 'function') {
+        const stopPrev = await this._dispatchStopInternal('Transición segura entre órdenes de voz');
+        if (!stopPrev?.ok) {
+          return stopPrev;
+        }
+      }
     }
 
     const proposal = this.pendingProposal;
@@ -356,14 +371,22 @@ export class CommandController {
     if (this.mode === CONTROL_MODES.LOCAL) {
       this.inFlightRequest = false;
       this.activeMovement = proposal;
-      this._log(
-        `[MODO LOCAL] Comando simulado: ${proposal.nombre_comando} (código ${proposal.codigo_numerico}, ${proposal.duracion_ms} ms). Sin transmisión a AWS.`,
-        'ok'
-      );
-      this._schedulePulseEnd(proposal, requestEpoch);
+      if (this.executionMode === APP_CONFIG.EXECUTION_MODES.CONTINUOUS) {
+        this._log(
+          `[MODO LOCAL] Movimiento continuo activo: ${proposal.nombre_comando} (código ${proposal.codigo_numerico}). Di "Detener" o "Para" para frenar.`,
+          'ok'
+        );
+      } else {
+        this._log(
+          `[MODO LOCAL] Comando simulado: ${proposal.nombre_comando} (código ${proposal.codigo_numerico}, ${proposal.duracion_ms} ms). Sin transmisión a AWS.`,
+          'ok'
+        );
+        this._schedulePulseEnd(proposal, requestEpoch);
+      }
       return {
         ok: true,
         localSimulated: true,
+        continuous: this.executionMode === APP_CONFIG.EXECUTION_MODES.CONTINUOUS,
         proposal,
         status: 200,
         latencyMs: 0
@@ -394,12 +417,20 @@ export class CommandController {
     }
 
     this.activeMovement = proposal;
-    this._log(
-      `HTTP ${result.status} aceptado para ${proposal.nombre_comando} (#${proposal.codigo_numerico}, ${result.latencyMs ?? 0} ms). Esperando evento WSS.`,
-      'ok'
-    );
-    this._schedulePulseEnd(proposal, requestEpoch);
-    return { ...result, proposal };
+    if (this.executionMode === APP_CONFIG.EXECUTION_MODES.CONTINUOUS) {
+      this.onKeepaliveChange?.(true);
+      this._log(
+        `HTTP ${result.status} aceptado para ${proposal.nombre_comando} (#${proposal.codigo_numerico}, ${result.latencyMs ?? 0} ms). Movimiento continuo activo hasta decir "Detener".`,
+        'ok'
+      );
+    } else {
+      this._log(
+        `HTTP ${result.status} aceptado para ${proposal.nombre_comando} (#${proposal.codigo_numerico}, ${result.latencyMs ?? 0} ms). Esperando evento WSS.`,
+        'ok'
+      );
+      this._schedulePulseEnd(proposal, requestEpoch);
+    }
+    return { ...result, continuous: this.executionMode === APP_CONFIG.EXECUTION_MODES.CONTINUOUS, proposal };
   }
 
   /**
@@ -410,6 +441,7 @@ export class CommandController {
     this.stopEpoch += 1;
     this._clearPendingProposal(reason);
     this._clearPulseTimer();
+    this.onKeepaliveChange?.(false);
     this.activeMovement = null;
     this.inFlightRequest = false;
 
@@ -431,6 +463,7 @@ export class CommandController {
     this.stopEpoch += 1;
     this._clearPendingProposal(reason);
     this._clearPulseTimer();
+    this.onKeepaliveChange?.(false);
     this.armed = false;
     this.activeMovement = null;
     this.inFlightRequest = false;

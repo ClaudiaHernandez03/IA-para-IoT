@@ -22,6 +22,7 @@ class VoiceControlApp {
   constructor() {
     this.ui = new VoiceUI();
     this.lastDispatchedRequest = null;
+    this.controlSessionId = `voice_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     this.selectedProvider = localStorage.getItem(STORAGE_KEYS.PROVIDER) || APP_CONFIG.AI_PROVIDERS.GEMINI;
 
     const savedAiUrl = localStorage.getItem(STORAGE_KEYS.AI_URL) || APP_CONFIG.DEFAULT_AI_SERVICE_URL;
@@ -32,6 +33,7 @@ class VoiceControlApp {
     this.ui.setSelectedProvider(this.selectedProvider);
 
     this.apiClient = new ApiClient({
+      controlSessionId: this.controlSessionId,
       onLog: (msg, tag) => this.ui.appendLog(msg, tag)
     });
 
@@ -46,11 +48,19 @@ class VoiceControlApp {
       onProposalChange: (proposal) => {
         if (!proposal) this.ui.renderProposal(null);
       },
+      onKeepaliveChange: (active) => {
+        if (active) {
+          this.wsClient.startKeepalive();
+        } else {
+          this.wsClient.stopKeepalive();
+        }
+      },
       onLog: (msg, tag) => this.ui.appendLog(msg, tag)
     });
 
     this.wsClient = new WsClient({
       vehicleId: APP_CONFIG.VEHICLE_ID,
+      controlSessionId: this.controlSessionId,
       onStateChange: (wsState) => this._handleWsState(wsState),
       onEvent: (event) => this._handleWsEvent(event),
       onLog: (msg, tag) => this.ui.appendLog(msg, tag)
@@ -226,12 +236,36 @@ class VoiceControlApp {
       }
     });
 
-    // Seguridad: cancelar y desarmar si se oculta la pestaña
+    // Seguridad: cancelar y desarmar si se oculta o cierra la pestaña
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.audioManager.cancel();
         this.aiClient.abortPending();
         this.controller.handlePageHidden();
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      this.wsClient.stopKeepalive();
+      if (this.controller.activeMovement && this.controller.mode === CONTROL_MODES.RED) {
+        const stopUrl = `${APP_CONFIG.API_BASE_URL}${APP_CONFIG.ENDPOINTS.VEHICULO_DETENER(APP_CONFIG.VEHICLE_ID)}`;
+        try {
+          fetch(stopUrl, {
+            method: 'POST',
+            keepalive: true,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Control-Session': this.controlSessionId
+            },
+            body: JSON.stringify({
+              origen: APP_CONFIG.COMMAND_ORIGIN,
+              esperar_confirmacion_ms: 120,
+              sesion_control: this.controlSessionId
+            })
+          });
+        } catch {
+          // Ignorar en cierre de pestaña
+        }
       }
     });
   }

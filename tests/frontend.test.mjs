@@ -243,3 +243,54 @@ test('AiClient: detecta HTTP 429 (cuota agotada) y JSON inválido', async () => 
   assert.equal(resBad.ok, false);
   assert.equal(resBad.isInvalidJson, true);
 });
+
+test('Modo continuo (Etapa 3): mantiene movimiento activo sin auto-parada, realiza transición segura y detiene solo con DETENER', async () => {
+  const calls = [];
+  const keepaliveEvents = [];
+  const ctrl = new CommandController({
+    executionMode: APP_CONFIG.EXECUTION_MODES.CONTINUOUS,
+    onKeepaliveChange: (active) => keepaliveEvents.push(active),
+    onDispatchCommand: async (cmd, isStop) => {
+      calls.push({ codigo: cmd.codigo, isStop });
+      return { ok: true, status: 201, latencyMs: 12 };
+    }
+  });
+  ctrl.setCatalog(resolveCatalogFromRds(MOCK_RDS_COMMANDS), { verifiedFromRds: true });
+  ctrl.setConnectivity({ wsOnline: true, restReachable: true });
+  ctrl.setMode(CONTROL_MODES.RED);
+  ctrl.arm();
+
+  // 1. Confirmar AVANZAR: se mantiene activo más allá de duracion_ms (500 ms) sin programar pulseStopTimer
+  ctrl.beginInterpreting();
+  ctrl.receiveProposal({ valido: true, transcripcion: 'avanza', codigo: 'AVANZAR', duracion_ms: 500 });
+  const r1 = await ctrl.confirmProposal();
+  assert.equal(r1.ok, true);
+  assert.equal(r1.continuous, true);
+  assert.equal(ctrl.pulseStopTimer, null);
+  assert.equal(ctrl.activeMovement.codigo, 'AVANZAR');
+  assert.deepEqual(keepaliveEvents, [true]);
+
+  await new Promise((r) => setTimeout(r, 560));
+  assert.equal(ctrl.activeMovement.codigo, 'AVANZAR');
+  assert.deepEqual(calls, [{ codigo: 'AVANZAR', isStop: false }]);
+
+  // 2. Confirmar otro movimiento (MOVER_BRAZO_ARRIBA): debe ejecutar DETENER previo antes de iniciar el nuevo
+  ctrl.beginInterpreting();
+  ctrl.receiveProposal({ valido: true, transcripcion: 'sube el brazo', codigo: 'MOVER_BRAZO_ARRIBA', duracion_ms: 500 });
+  const r2 = await ctrl.confirmProposal();
+  assert.equal(r2.ok, true);
+  assert.equal(ctrl.activeMovement.codigo, 'MOVER_BRAZO_ARRIBA');
+  assert.deepEqual(calls, [
+    { codigo: 'AVANZAR', isStop: false },
+    { codigo: 'DETENER', isStop: true },
+    { codigo: 'MOVER_BRAZO_ARRIBA', isStop: false }
+  ]);
+
+  // 3. Decir DETENER: detiene movimiento y apaga keepalive
+  ctrl.beginInterpreting();
+  ctrl.receiveProposal({ valido: true, transcripcion: 'detener', codigo: 'DETENER', duracion_ms: 0 });
+  const rStop = await ctrl.confirmProposal();
+  assert.equal(rStop.ok, true);
+  assert.equal(ctrl.activeMovement, null);
+  assert.equal(keepaliveEvents[keepaliveEvents.length - 1], false);
+});

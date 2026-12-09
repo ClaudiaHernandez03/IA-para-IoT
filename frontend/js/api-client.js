@@ -16,10 +16,12 @@ export class ApiClient {
   constructor({
     timeoutMs = APP_CONFIG.HTTP_TIMEOUT_MS,
     fetchImpl = typeof fetch !== 'undefined' ? fetch.bind(globalThis) : null,
+    controlSessionId = null,
     onLog = null
   } = {}) {
     this.timeoutMs = timeoutMs;
     this.fetchImpl = fetchImpl;
+    this.controlSessionId = controlSessionId;
     this.onLog = onLog;
     this.activeControllers = new Set();
   }
@@ -141,24 +143,30 @@ export class ApiClient {
       throw new Error(`id_vehiculo inválido: ${vehicleId}`);
     }
 
+    const sessionHeaders = this.controlSessionId ? { 'X-Control-Session': this.controlSessionId } : {};
     return this.request(APP_CONFIG.ENDPOINTS.MOVIMIENTOS, {
       method: 'POST',
+      headers: sessionHeaders,
       body: JSON.stringify({
         id_vehiculo: idVehiculo,
         id_comando: idComando,
-        origen: APP_CONFIG.COMMAND_ORIGIN
+        origen: APP_CONFIG.COMMAND_ORIGIN,
+        ...(this.controlSessionId ? { sesion_control: this.controlSessionId } : {})
       })
     });
   }
 
   /** Envía parada prioritaria directa sin IA mediante POST /api/vehiculos/{id}/detener. */
   async stopVehicle(vehicleId = APP_CONFIG.VEHICLE_ID) {
+    const sessionHeaders = this.controlSessionId ? { 'X-Control-Session': this.controlSessionId } : {};
     return this.request(APP_CONFIG.ENDPOINTS.VEHICULO_DETENER(vehicleId), {
       method: 'POST',
       timeoutMs: 4000,
+      headers: sessionHeaders,
       body: JSON.stringify({
         origen: APP_CONFIG.COMMAND_ORIGIN,
-        esperar_confirmacion_ms: 120
+        esperar_confirmacion_ms: 120,
+        ...(this.controlSessionId ? { sesion_control: this.controlSessionId } : {})
       })
     });
   }
