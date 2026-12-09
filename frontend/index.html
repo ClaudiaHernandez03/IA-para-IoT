@@ -189,27 +189,46 @@
 
       <!-- Columna derecha: Propuesta IA arriba + Pestañas (Trazabilidad / Consola / Catálogo) abajo -->
       <div class="col-12 col-xl-6 d-flex flex-column gap-3">
-        <!-- Tarjeta superior: Propuesta de Acción (IA) -->
-        <section class="iot-panel iot-panel-highlight" aria-label="Propuesta de Acción IA">
+        <!-- Tarjeta superior: Orden Interpretada (IA) estilo plantilla -->
+        <section class="iot-panel iot-panel-highlight" aria-label="Orden Interpretada IA">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
-              <h2 class="panel-heading mb-0"><i class="bi bi-magic me-1 text-gold"></i> Última Orden Interpretada (IA)</h2>
-              <p class="small text-secondary mb-0">Ejecución automática manos libres al validar orden; di «Para» o «Detener» para frenar.</p>
+              <h2 class="panel-heading mb-0"><i class="bi bi-magic me-1 text-gold"></i> Orden Interpretada (IA)</h2>
+              <p class="small text-secondary mb-0">Interpretación del comando y acción ejecutada.</p>
             </div>
             <span class="chip-meta">Latencia IA: <strong id="ai-latency-text" class="text-purple-light">—</strong></span>
           </div>
 
-          <div class="proposal-hero mb-3">
-            <div class="proposal-icon-box" aria-hidden="true">
-              <i class="bi bi-robot"></i>
+          <div class="proposal-template-box mb-2">
+            <div class="proposal-excavator-col" aria-hidden="true">
+              <svg viewBox="0 0 64 48" width="54" height="42" fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="8" y="34" width="30" height="8" rx="4"/>
+                <circle cx="13" cy="38" r="1.5" fill="#f59e0b"/>
+                <circle cx="23" cy="38" r="1.5" fill="#f59e0b"/>
+                <circle cx="33" cy="38" r="1.5" fill="#f59e0b"/>
+                <path d="M12 34v-10h16l4 10"/>
+                <path d="M16 24v-6h8v6"/>
+                <path d="M28 24l14-14 10 10-4 8"/>
+                <path d="M48 28l6 3-3 6-6-2z"/>
+              </svg>
             </div>
+            <div class="proposal-template-divider" aria-hidden="true"></div>
             <div class="flex-grow-1 min-w-0">
-              <div class="small text-secondary">Transcripción reconocida</div>
-              <div id="transcription-text" class="fw-semibold text-truncate mb-1">—</div>
-              <div class="d-flex flex-wrap align-items-center gap-2">
-                <span id="proposal-code" class="proposal-main-code">Sin propuesta vigente</span>
-                <span id="proposal-numeric" class="chip-meta">—</span>
-                <span id="proposal-duration" class="chip-meta">—</span>
+              <div class="d-flex justify-content-between align-items-start gap-2">
+                <div class="min-w-0">
+                  <div class="small text-secondary">Movimiento ejecutado:</div>
+                  <div id="proposal-code" class="proposal-template-title text-truncate">Sin orden activa</div>
+                </div>
+                <span id="proposal-numeric" class="proposal-id-badge">ID: —</span>
+              </div>
+              <div class="d-flex align-items-center gap-2 mt-2">
+                <span class="small text-secondary text-nowrap">Confianza: <strong id="proposal-confidence-text" class="text-light">—</strong></span>
+                <div class="progress proposal-confidence-track flex-grow-1" style="height: 8px;">
+                  <div id="proposal-confidence-bar" class="progress-bar proposal-confidence-fill" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                </div>
+              </div>
+              <div class="small text-secondary mt-1 text-truncate">
+                Oído: <span id="transcription-text" class="text-light">—</span>
               </div>
             </div>
           </div>

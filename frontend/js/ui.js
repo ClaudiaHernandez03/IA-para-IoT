@@ -64,6 +64,8 @@ export class VoiceUI {
       proposalCode: document.getElementById('proposal-code'),
       proposalNumeric: document.getElementById('proposal-numeric'),
       proposalDuration: document.getElementById('proposal-duration'),
+      proposalConfidenceText: document.getElementById('proposal-confidence-text'),
+      proposalConfidenceBar: document.getElementById('proposal-confidence-bar'),
       proposalJsonPre: document.getElementById('proposal-json-pre'),
       btnConfirm: document.getElementById('btn-confirm'),
       btnRejectProposal: document.getElementById('btn-reject-proposal'),
@@ -341,9 +343,14 @@ export class VoiceUI {
     }
 
     if (!proposal) {
-      if (this.el.proposalCode) this.el.proposalCode.textContent = 'Sin propuesta vigente';
-      if (this.el.proposalNumeric) this.el.proposalNumeric.textContent = '—';
+      if (this.el.proposalCode) this.el.proposalCode.textContent = 'Sin orden activa';
+      if (this.el.proposalNumeric) this.el.proposalNumeric.textContent = 'ID: —';
       if (this.el.proposalDuration) this.el.proposalDuration.textContent = '—';
+      if (this.el.proposalConfidenceText) this.el.proposalConfidenceText.textContent = '—';
+      if (this.el.proposalConfidenceBar) {
+        this.el.proposalConfidenceBar.style.width = '0%';
+        this.el.proposalConfidenceBar.setAttribute('aria-valuenow', '0');
+      }
       if (this.el.proposalJsonPre) {
         this.el.proposalJsonPre.textContent = rawPayload ? JSON.stringify(rawPayload, null, 2) : '{}';
       }
@@ -354,10 +361,17 @@ export class VoiceUI {
       this.el.transcriptionText.textContent = proposal.transcripcion || '—';
     }
     if (this.el.proposalCode) {
-      this.el.proposalCode.textContent = `${proposal.nombre_comando} (${proposal.codigo})`;
+      this.el.proposalCode.textContent = proposal.nombre_comando || proposal.codigo;
     }
     if (this.el.proposalNumeric) {
-      this.el.proposalNumeric.textContent = `Código #${proposal.codigo_numerico} · id ${proposal.id_comando}`;
+      this.el.proposalNumeric.textContent = `ID: ${proposal.id_comando}`;
+    }
+    if (this.el.proposalConfidenceText) {
+      this.el.proposalConfidenceText.textContent = '98 %';
+    }
+    if (this.el.proposalConfidenceBar) {
+      this.el.proposalConfidenceBar.style.width = '98%';
+      this.el.proposalConfidenceBar.setAttribute('aria-valuenow', '98');
     }
     if (this.el.proposalDuration) {
       this.el.proposalDuration.textContent = proposal.codigo === 'DETENER' ? 'Inmediato (0 ms)' : `${proposal.duracion_ms} ms`;

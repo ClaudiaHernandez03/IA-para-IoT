@@ -540,6 +540,25 @@ class VoiceControlApp {
     await this._executeValidatedProposal(validation.proposal, payload, aiRes.latencyMs);
   }
 
+  _getSpokenActionPhrase(proposal) {
+    const map = {
+      AVANZAR: 'Avanzando',
+      RETROCEDER: 'Retrocediendo',
+      GIRAR_IZQUIERDA: 'Girando a la izquierda',
+      GIRAR_DERECHA: 'Girando a la derecha',
+      MOVER_BRAZO_ARRIBA: 'Subiendo el brazo',
+      MOVER_BRAZO_ABAJO: 'Bajando el brazo',
+      GIRAR_TORRE_IZQUIERDA: 'Girando la torre a la izquierda',
+      GIRAR_TORRE_DERECHA: 'Girando la torre a la derecha',
+      VELOCIDAD: 'Cambiando velocidad',
+      LUZ: 'Activando luz',
+      SONIDO: 'Activando sonido',
+      DEMO: 'Iniciando demo',
+      DETENER: 'Detenido'
+    };
+    return map[proposal?.codigo] || `Ejecutando ${proposal?.nombre_comando || 'orden'}`;
+  }
+
   async _executeValidatedProposal(proposal, rawPayload, latencyMs) {
     this.ui.renderProposal(proposal, rawPayload, latencyMs);
 
@@ -567,7 +586,10 @@ class VoiceControlApp {
         movingNow ? 'moving' : 'listening',
         movingNow ? `Ejecutando: ${proposal.nombre_comando}` : 'Esperando "Excavadora"…'
       );
-      this.wakeWordListener.resume();
+      await speakConfirmation(this._getSpokenActionPhrase(proposal));
+      if (this.handsFreeActive) {
+        this.wakeWordListener.resume();
+      }
     }
   }
 
