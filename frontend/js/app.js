@@ -7,7 +7,7 @@
 import { APP_CONFIG, extractCommandList, resolveCatalogFromRds } from './config.js';
 import { ApiClient } from './api-client.js';
 import { WsClient, WS_STATES, classifyWsEvent, correlateWsEvent } from './ws-client.js';
-import { AudioManager, checkAudioSupport } from './audio-manager.js';
+import { AudioManager, WakeWordListener, checkAudioSupport, speakConfirmation } from './audio-manager.js';
 import { AiClient } from './ai-client.js';
 import { CommandController, CONTROL_MODES, CONTROLLER_STATES } from './command-controller.js';
 import { VoiceUI } from './ui.js';
@@ -23,7 +23,8 @@ class VoiceControlApp {
     this.ui = new VoiceUI();
     this.lastDispatchedRequest = null;
     this.controlSessionId = `voice_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    this.selectedProvider = localStorage.getItem(STORAGE_KEYS.PROVIDER) || APP_CONFIG.AI_PROVIDERS.GEMINI;
+    this.selectedProvider = localStorage.getItem(STORAGE_KEYS.PROVIDER) || APP_CONFIG.DEFAULT_PROVIDER;
+    this.handsFreeActive = false;
 
     const savedAiUrl = localStorage.getItem(STORAGE_KEYS.AI_URL) || APP_CONFIG.DEFAULT_AI_SERVICE_URL;
     const savedAiToken = localStorage.getItem(STORAGE_KEYS.AI_TOKEN) || '';
@@ -73,6 +74,12 @@ class VoiceControlApp {
       onError: (reason, code) => this._handleAudioError(reason, code)
     });
 
+    this.wakeWordListener = new WakeWordListener({
+      onWakeWord: (transcript) => this._handleWakeWordTriggered(transcript),
+      onStopWord: (transcript) => this._handleVoiceStopTriggered(transcript),
+      onError: (reason, code) => this._handleAudioError(reason, code)
+    });
+
     this._bindEvents();
     this._init();
   }
@@ -84,6 +91,8 @@ class VoiceControlApp {
     this.ui.setServiceBadge('rds', 'unverified', 'RDS: Sin verificar');
 
     this.ui.renderCatalog(this.controller.catalog);
+    // Habilitar control activo por defecto para comunicación inmediata
+    this.controller.arm();
     this.ui.renderControllerState(this.controller.state, {
       mode: this.controller.mode,
       armed: this.controller.armed
@@ -95,7 +104,7 @@ class VoiceControlApp {
       this.ui.appendLog(audioSupport.reason, 'warn');
     }
 
-    this.ui.appendLog('Aplicación iniciada en Modo Local y estado DESARMADO. Hardware desconectado.', 'info');
+    this.ui.appendLog('Aplicación iniciada en Modo Local con control habilitado. Toca el micrófono y di "Excavadora".', 'info');
     this.refreshInfrastructure();
   }
 
@@ -104,6 +113,7 @@ class VoiceControlApp {
       this.audioManager.cancel();
       this.aiClient.abortPending();
       this.controller.setMode(CONTROL_MODES.LOCAL);
+      this.controller.arm();
       this.ui.showAlert('Modo Local activo: las confirmaciones se simulan localmente sin enviar a AWS.', 'info');
     });
 
@@ -111,14 +121,19 @@ class VoiceControlApp {
       this.audioManager.cancel();
       this.aiClient.abortPending();
       this.controller.setMode(CONTROL_MODES.RED);
-      this.ui.showAlert('Modo Red AWS seleccionado: requiere catálogo RDS verificado, WSS online y habilitación explícita.', 'warning');
+      this.ui.showAlert('Modo Red AWS seleccionado: verificando catálogo RDS y WSS para habilitar control...', 'warning');
       if (this.wsClient.state === WS_STATES.DISCONNECTED) {
         this.wsClient.connect();
+      } else {
+        this._tryAutoArmRed();
       }
     });
 
     this.ui.el.armToggleBtn?.addEventListener('click', () => {
       if (this.controller.armed) {
+        this.wakeWordListener.stop();
+        this.handsFreeActive = false;
+        this.ui.setAlexaListeningState('idle');
         this.audioManager.cancel();
         this.aiClient.abortPending();
         this.controller.disarm('Desarme solicitado por el usuario');
@@ -160,33 +175,8 @@ class VoiceControlApp {
       this.refreshInfrastructure();
     });
 
-    this.ui.el.btnRecord?.addEventListener('click', async () => {
-      const gate = this.controller.beginRecording();
-      if (!gate.ok) {
-        this.ui.showAlert(gate.reason, 'warning');
-        return;
-      }
-      this.ui.showAlert('', 'info');
-      const started = await this.audioManager.start();
-      if (!started) {
-        this.controller.cancelCurrent('No se pudo iniciar la grabación.');
-      } else {
-        this.ui.appendLog('Micrófono activo. Grabando (máximo 8 s)...', 'info');
-      }
-    });
-
-    this.ui.el.btnStopRecord?.addEventListener('click', () => {
-      if (this.audioManager.isRecording) {
-        this.audioManager.stop();
-        this.ui.appendLog('Grabación finalizada por el usuario.', 'info');
-      }
-    });
-
-    this.ui.el.btnCancel?.addEventListener('click', () => {
-      this.audioManager.cancel();
-      this.aiClient.abortPending();
-      this.controller.cancelCurrent('Operación cancelada por el usuario.');
-      this.ui.renderProposal(null);
+    this.ui.el.micToggleBtn?.addEventListener('click', () => {
+      this._toggleHandsFreeAlexa();
     });
 
     this.ui.el.btnConfirm?.addEventListener('click', async () => {
@@ -330,12 +320,23 @@ class VoiceControlApp {
     this.ui.renderCatalog(resolved);
     this.ui.setServiceBadge('rds', 'ok', `RDS: Verificado (${list.length} cmd)`);
     this.ui.appendLog(`Catálogo real verificado desde RDS (${list.length} comandos en ${cmdRes.latencyMs} ms).`, 'ok');
+    this._tryAutoArmRed();
+  }
+
+  _tryAutoArmRed() {
+    if (this.controller.mode === CONTROL_MODES.RED && !this.controller.armed && this.controller.rdsVerified && this.controller.wsOnline) {
+      const res = this.controller.arm();
+      if (res.ok) {
+        this.ui.showAlert('Modo Red AWS armado y listo.', 'success');
+      }
+    }
   }
 
   _handleWsState(wsState) {
     if (wsState === WS_STATES.ONLINE) {
       this.ui.setServiceBadge('wss', 'ok', 'WSS: Conectado');
       this.controller.setConnectivity({ wsOnline: true });
+      this._tryAutoArmRed();
     } else if (wsState === WS_STATES.CONNECTING) {
       this.ui.setServiceBadge('wss', 'warn', 'WSS: Conectando…');
     } else {
@@ -359,10 +360,83 @@ class VoiceControlApp {
     );
   }
 
+  async _toggleHandsFreeAlexa() {
+    if (!this.controller.armed) {
+      const res = this.controller.arm();
+      if (!res.ok) {
+        this.ui.showAlert(`No se puede iniciar escucha: ${res.reason}`, 'warning');
+        return;
+      }
+    }
+
+    if (this.handsFreeActive) {
+      this.handsFreeActive = false;
+      this.wakeWordListener.stop();
+      this.audioManager.cancel();
+      this.ui.setAlexaListeningState('idle', 'Micrófono pausado');
+      this.ui.appendLog('Escucha continua tipo Alexa pausada por el usuario.', 'info');
+      return;
+    }
+
+    const started = this.wakeWordListener.start();
+    if (!started) return;
+    this.handsFreeActive = true;
+    this.wakeWordListener.setAllowDirectStop(Boolean(this.controller.activeMovement));
+    this.ui.showAlert('', 'info');
+    this.ui.setAlexaListeningState('listening', 'Esperando "Excavadora"…');
+    this.ui.appendLog('Escucha continua activada. Di "Excavadora" para hablar.', 'ok');
+  }
+
+  async _handleWakeWordTriggered(transcript) {
+    if (!this.handsFreeActive) return;
+    this.ui.appendLog(`Palabra clave detectada ("${transcript}"). Respondiendo "Te escucho"...`, 'ok');
+    this.ui.setAlexaListeningState('awake', '¡Te escucho! Di tu orden…');
+    this.ui.showAlert('¡Te escucho! Dicta tu instrucción ahora...', 'info');
+
+    await speakConfirmation('Te escucho');
+    if (!this.handsFreeActive) return;
+
+    const gate = this.controller.beginRecording();
+    if (!gate.ok) {
+      this.ui.showAlert(gate.reason, 'warning');
+      this.wakeWordListener.resume();
+      this.ui.setAlexaListeningState('listening', 'Esperando "Excavadora"…');
+      return;
+    }
+
+    const started = await this.audioManager.start({ autoStopOnSilence: true });
+    if (!started) {
+      this.controller.cancelCurrent('No se pudo iniciar la captura de voz.');
+      if (this.handsFreeActive) {
+        this.wakeWordListener.resume();
+        this.ui.setAlexaListeningState('listening', 'Esperando "Excavadora"…');
+      }
+    }
+  }
+
+  async _handleVoiceStopTriggered(transcript) {
+    this.ui.appendLog(`Comando rápido de parada por voz detectado ("${transcript}").`, 'warn');
+    this.wakeWordListener.pause();
+    await this._triggerImmediateStop(`Parada por voz: "${transcript}"`);
+    await speakConfirmation('Detenido');
+    if (this.handsFreeActive) {
+      this.wakeWordListener.setAllowDirectStop(false);
+      this.wakeWordListener.resume();
+      this.ui.setAlexaListeningState('listening', 'Detenido · Di "Excavadora"…');
+    }
+  }
+
   async _handleAudioCaptured({ blob, mimeType, durationMs, peakRms }) {
     if (peakRms > 0 && peakRms < 0.008) {
       this.controller.cancelCurrent('Silencio detectado en la grabación; no se envió a IA.');
-      this.ui.showAlert('Se detectó silencio o volumen demasiado bajo. Habla más cerca del micrófono.', 'warning');
+      this.ui.showAlert('No te escuché bien (silencio detectado). Di "Excavadora" de nuevo.', 'warning');
+      if (this.handsFreeActive) {
+        this.wakeWordListener.resume();
+        this.ui.setAlexaListeningState(
+          this.controller.activeMovement ? 'moving' : 'listening',
+          this.controller.activeMovement ? 'En movimiento · Di "Para"' : 'Esperando "Excavadora"…'
+        );
+      }
       return;
     }
 
@@ -381,7 +455,7 @@ class VoiceControlApp {
       provider: this.selectedProvider
     });
 
-    this._processAiResponse(aiRes);
+    await this._processAiResponse(aiRes);
   }
 
   async _interpretFallbackText(text) {
@@ -401,7 +475,7 @@ class VoiceControlApp {
     this._processAiResponse(aiRes);
   }
 
-  _processAiResponse(aiRes) {
+  async _processAiResponse(aiRes) {
     if (!aiRes.ok) {
       if (aiRes.isQuotaError) {
         this.ui.showAlert('Cuota gratuita agotada (HTTP 429). No se activará facturación; cambia de proveedor o intenta más tarde.', 'danger');
@@ -412,6 +486,11 @@ class VoiceControlApp {
       }
       this.ui.renderProposal(null, aiRes.data, aiRes.latencyMs);
       this.controller.handleFault(aiRes.error || 'Fallo al interpretar con IA', { tryStopIfMoving: true });
+      if (this.handsFreeActive) {
+        this.wakeWordListener.setAllowDirectStop(false);
+        this.wakeWordListener.resume();
+        this.ui.setAlexaListeningState('listening', 'Esperando "Excavadora"…');
+      }
       return;
     }
 
@@ -421,12 +500,46 @@ class VoiceControlApp {
     const validation = this.controller.receiveProposal(payload);
     if (!validation.accepted) {
       this.ui.renderProposal(null, payload, aiRes.latencyMs);
-      this.ui.showAlert(`Propuesta rechazada: ${validation.reason}`, 'warning');
+      this.ui.showAlert(`Orden no reconocida: ${validation.reason}`, 'warning');
+      if (this.handsFreeActive) {
+        this.wakeWordListener.setAllowDirectStop(Boolean(this.controller.activeMovement));
+        this.wakeWordListener.resume();
+        this.ui.setAlexaListeningState(
+          this.controller.activeMovement ? 'moving' : 'listening',
+          this.controller.activeMovement ? 'En movimiento · Di "Para"' : 'Esperando "Excavadora"…'
+        );
+      }
       return;
     }
 
     this.ui.renderProposal(validation.proposal, payload, aiRes.latencyMs);
-    this.ui.showAlert('Propuesta validada. Confirma explícitamente para ejecutar o cancela.', 'success');
+
+    // Ejecución automática manos libres al validar la orden
+    const execResult = await this.controller.confirmProposal();
+    if (execResult?.localSimulated) {
+      this.ui.renderHttpResult({
+        ok: true,
+        status: 200,
+        message: `[SIMULACIÓN LOCAL] ${execResult.proposal.nombre_comando} (sin envío a AWS)`,
+        latencyMs: 0
+      });
+    }
+
+    const movingNow = Boolean(this.controller.activeMovement);
+    if (movingNow) {
+      this.ui.showAlert(`Ejecutando "${validation.proposal.nombre_comando}" de forma continua. Di "Para" o "Detener" para frenar.`, 'success');
+    } else {
+      this.ui.showAlert(`Orden "${validation.proposal.nombre_comando}" ejecutada.`, 'success');
+    }
+
+    if (this.handsFreeActive) {
+      this.wakeWordListener.setAllowDirectStop(movingNow);
+      this.wakeWordListener.resume();
+      this.ui.setAlexaListeningState(
+        movingNow ? 'moving' : 'listening',
+        movingNow ? `Ejecutando: ${validation.proposal.nombre_comando}` : 'Esperando "Excavadora"…'
+      );
+    }
   }
 
   _handleAudioError(reason, code) {

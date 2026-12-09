@@ -41,7 +41,9 @@ export class VoiceUI {
 
       // Grabación, anillo y onda
       micReadyPill: document.getElementById('mic-ready-pill'),
-      micRing: document.getElementById('mic-ring'),
+      micRing: document.getElementById('btn-mic-toggle') || document.getElementById('mic-ring'),
+      micToggleBtn: document.getElementById('btn-mic-toggle'),
+      alexaHint: document.getElementById('alexa-hint-text'),
       waveCanvas: document.getElementById('waveform-canvas'),
       recordingStatus: document.getElementById('recording-status'),
       recordingTimer: document.getElementById('recording-timer'),
@@ -217,6 +219,34 @@ export class VoiceUI {
     if (!isRecording) {
       this.updateRecordingProgress(0, 8000);
       this.drawIdleWaveform();
+    }
+  }
+
+  /**
+   * Actualiza el estado visual del micrófono tipo Alexa (idle | listening | awake | moving).
+   */
+  setAlexaListeningState(alexaState, detailText = '') {
+    const ring = this.el.micRing;
+    if (ring) {
+      ring.classList.toggle('listening', alexaState === 'listening' || alexaState === 'moving');
+      ring.classList.toggle('awake', alexaState === 'awake');
+      ring.setAttribute('aria-pressed', String(alexaState !== 'idle'));
+    }
+
+    if (this.el.recordingStatus && detailText) {
+      this.el.recordingStatus.textContent = detailText;
+    }
+
+    if (this.el.alexaHint) {
+      if (alexaState === 'listening') {
+        this.el.alexaHint.textContent = 'Escuchando… Di «Excavadora» para iniciar comunicación.';
+      } else if (alexaState === 'awake') {
+        this.el.alexaHint.textContent = '¡Te escucho! Di tu instrucción ahora (se enviará al terminar de hablar).';
+      } else if (alexaState === 'moving') {
+        this.el.alexaHint.textContent = 'Movimiento continuo activo · Di «Para» o «Detener» para frenar, o «Excavadora» para cambiar.';
+      } else {
+        this.el.alexaHint.textContent = 'Toca el micrófono para iniciar escucha continua · Palabra clave: «Excavadora» · Parar: «Para» / «Detener»';
+      }
     }
   }
 

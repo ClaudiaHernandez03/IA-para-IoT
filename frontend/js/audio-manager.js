@@ -91,9 +91,13 @@ export class AudioManager {
     this.isRecording = false;
     this.wasCancelled = false;
     this.selectedMime = '';
+    this.autoStopOnSilence = false;
+    this.hasSpoken = false;
+    this.lastSpeechAt = 0;
+    this.silenceAutoStopTriggered = false;
   }
 
-  async start() {
+  async start({ autoStopOnSilence = false } = {}) {
     if (this.isRecording) return false;
 
     const support = checkAudioSupport();
@@ -105,6 +109,10 @@ export class AudioManager {
     this.chunks = [];
     this.peakRms = 0;
     this.wasCancelled = false;
+    this.autoStopOnSilence = Boolean(autoStopOnSilence);
+    this.hasSpoken = false;
+    this.lastSpeechAt = performance.now();
+    this.silenceAutoStopTriggered = false;
 
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
@@ -268,6 +276,29 @@ export class AudioManager {
         const rms = Math.sqrt(sumSquares / buffer.length);
         if (rms > this.peakRms) this.peakRms = rms;
 
+        if (this.autoStopOnSilence && !this.silenceAutoStopTriggered) {
+          const now = performance.now();
+          const elapsed = now - this.startedAt;
+          if (rms >= 0.015) {
+            this.hasSpoken = true;
+            this.lastSpeechAt = now;
+          } else if (this.hasSpoken && rms >= 0.011) {
+            this.lastSpeechAt = now;
+          }
+
+          const silenceElapsed = now - this.lastSpeechAt;
+          if (this.hasSpoken && elapsed >= 700 && silenceElapsed >= 1100) {
+            this.silenceAutoStopTriggered = true;
+            this.stop();
+            return;
+          }
+          if (!this.hasSpoken && elapsed >= 4800) {
+            this.silenceAutoStopTriggered = true;
+            this.stop();
+            return;
+          }
+        }
+
         if (typeof this.onWaveform === 'function') {
           this.onWaveform(buffer, rms);
         }
@@ -325,6 +356,229 @@ export class AudioManager {
   _emitError(message, code) {
     if (typeof this.onError === 'function') {
       this.onError(message, code);
+    }
+  }
+}
+
+const WAKE_WORD_REGEX = /\b(excavadora|escavadora|escarabadora|excabadora)\b/i;
+const DIRECT_STOP_REGEX = /\b(para|parar|detente|detener|deten|alto|stop)\b/i;
+
+function normalizeSpeech(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export function checkWakeWordSupport() {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+/**
+ * Reproduce una confirmación hablada corta ("Te escucho") y un tono discreto.
+ */
+export function speakConfirmation(text = 'Te escucho') {
+  return new Promise((resolve) => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(660, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.18);
+        setTimeout(() => {
+          try { ctx.close(); } catch {}
+        }, 250);
+      }
+    } catch {
+      // Ignorar si AudioContext no está disponible
+    }
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setTimeout(resolve, 250);
+      return;
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'es-MX';
+      utterance.rate = 1.08;
+      utterance.pitch = 1.02;
+
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      utterance.onend = done;
+      utterance.onerror = done;
+      setTimeout(done, 1400);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Escucha continua tipo Alexa usando Web Speech API local (sin consumir cuota Groq)
+ * para detectar la palabra de activación "excavadora" y comandos rápidos de parada.
+ */
+export class WakeWordListener {
+  constructor({
+    onWakeWord = null,
+    onStopWord = null,
+    onStatusChange = null,
+    onError = null
+  } = {}) {
+    this.onWakeWord = onWakeWord;
+    this.onStopWord = onStopWord;
+    this.onStatusChange = onStatusChange;
+    this.onError = onError;
+
+    this.active = false;
+    this.paused = false;
+    this.allowDirectStop = false;
+    this.recognition = null;
+    this.restartTimerId = null;
+    this.lastTriggerAt = 0;
+  }
+
+  setAllowDirectStop(allowed) {
+    this.allowDirectStop = Boolean(allowed);
+  }
+
+  start() {
+    if (!checkWakeWordSupport()) {
+      this.onError?.('Este navegador no soporta detección continua de palabra clave ("excavadora"). Usa Chrome o Edge.', 'UNSUPPORTED_SPEECH');
+      return false;
+    }
+    this.active = true;
+    this.paused = false;
+    this._startRecognition();
+    this.onStatusChange?.('listening');
+    return true;
+  }
+
+  pause() {
+    this.paused = true;
+    this._clearRestartTimer();
+    this._stopRecognition();
+  }
+
+  resume() {
+    if (!this.active) return;
+    this.paused = false;
+    this._clearRestartTimer();
+    this.restartTimerId = setTimeout(() => {
+      if (this.active && !this.paused) {
+        this._startRecognition();
+        this.onStatusChange?.('listening');
+      }
+    }, 260);
+  }
+
+  stop() {
+    this.active = false;
+    this.paused = false;
+    this._clearRestartTimer();
+    this._stopRecognition();
+    this.onStatusChange?.('idle');
+  }
+
+  _startRecognition() {
+    if (this.recognition || !this.active || this.paused) return;
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) return;
+
+    const rec = new SpeechRec();
+    rec.lang = 'es-MX';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    rec.onresult = (event) => {
+      if (!this.active || this.paused) return;
+      const now = Date.now();
+      if (now - this.lastTriggerAt < 900) return;
+
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const transcript = normalizeSpeech(event.results[i][0]?.transcript || '');
+        if (!transcript) continue;
+
+        if (this.allowDirectStop && DIRECT_STOP_REGEX.test(transcript)) {
+          this.lastTriggerAt = now;
+          this.onStopWord?.(transcript);
+          return;
+        }
+
+        if (WAKE_WORD_REGEX.test(transcript)) {
+          this.lastTriggerAt = now;
+          this.pause();
+          this.onWakeWord?.(transcript);
+          return;
+        }
+      }
+    };
+
+    rec.onerror = (event) => {
+      const err = event?.error || 'unknown';
+      if (err === 'not-allowed' || err === 'service-not-allowed') {
+        this.stop();
+        this.onError?.('Permiso de micrófono denegado para escucha continua.', 'PERMISSION_DENIED');
+      }
+    };
+
+    rec.onend = () => {
+      this.recognition = null;
+      if (this.active && !this.paused) {
+        this._clearRestartTimer();
+        this.restartTimerId = setTimeout(() => {
+          if (this.active && !this.paused) {
+            this._startRecognition();
+          }
+        }, 250);
+      }
+    };
+
+    this.recognition = rec;
+    try {
+      rec.start();
+    } catch {
+      this.recognition = null;
+    }
+  }
+
+  _stopRecognition() {
+    if (!this.recognition) return;
+    const rec = this.recognition;
+    this.recognition = null;
+    try {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      rec.stop();
+    } catch {
+      // Ignorar
+    }
+  }
+
+  _clearRestartTimer() {
+    if (this.restartTimerId) {
+      clearTimeout(this.restartTimerId);
+      this.restartTimerId = null;
     }
   }
 }

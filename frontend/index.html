@@ -114,16 +114,16 @@
       <div class="cmd-group">
         <label for="provider-select" class="cmd-label"><i class="bi bi-cpu me-1"></i>Modelo de IA</label>
         <div class="pill-switch" role="group" aria-label="Selector de proveedor de IA">
-          <button id="btn-provider-gemini" type="button" class="pill-btn active" data-provider="gemini" aria-pressed="true">
+          <button id="btn-provider-gemini" type="button" class="pill-btn" data-provider="gemini" aria-pressed="false">
             <i class="bi bi-stars me-1"></i>Gemini
           </button>
-          <button id="btn-provider-groq" type="button" class="pill-btn" data-provider="groq" aria-pressed="false">
+          <button id="btn-provider-groq" type="button" class="pill-btn active" data-provider="groq" aria-pressed="true">
             <i class="bi bi-lightning-charge me-1"></i>Groq
           </button>
         </div>
         <select id="provider-select" class="visually-hidden" aria-hidden="true" tabindex="-1">
           <option value="gemini">Gemini</option>
-          <option value="groq">Groq</option>
+          <option value="groq" selected>Groq</option>
         </select>
       </div>
 
@@ -147,12 +147,12 @@
           <div>
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
               <div>
-                <h2 class="panel-heading mb-0"><i class="bi bi-mic-fill me-1 text-purple-bright"></i> Control por Voz</h2>
-                <p class="small text-secondary mb-0">Dicta una sola instrucción en español para el vehículo (máx. 8 s · 2 MB).</p>
+                <h2 class="panel-heading mb-0"><i class="bi bi-mic-fill me-1 text-purple-bright"></i> Control por Voz (Manos Libres)</h2>
+                <p class="small text-secondary mb-0">Toca el micrófono, di «Excavadora», espera «Te escucho» y dicta tu orden.</p>
               </div>
               <span id="mic-ready-pill" class="mic-pill">
                 <span class="mic-dot"></span>
-                <span id="recording-status" aria-live="polite">Sistema desarmado</span>
+                <span id="recording-status" aria-live="polite">Micrófono listo</span>
               </span>
             </div>
 
@@ -160,9 +160,9 @@
             <div class="voice-stage my-3">
               <div class="voice-visualizer-wrap">
                 <canvas id="waveform-canvas" width="620" height="148" aria-label="Onda de audio en tiempo real"></canvas>
-                <div id="mic-ring" class="mic-ring" aria-hidden="true">
+                <button id="btn-mic-toggle" type="button" class="mic-ring mic-ring-btn" aria-pressed="false" aria-label="Activar o pausar escucha por voz tipo Alexa" title="Toca para activar o pausar escucha continua">
                   <i class="bi bi-mic-fill"></i>
-                </div>
+                </button>
               </div>
               <div class="voice-timer-row">
                 <span class="small text-secondary">Duración de captura</span>
@@ -173,50 +173,15 @@
               </div>
             </div>
 
-            <!-- Controles de grabación -->
-            <div class="row g-2 mb-3">
-              <div class="col-12 col-sm-4 d-grid">
-                <button id="btn-record" type="button" class="btn btn-purple-neon" disabled>
-                  <i class="bi bi-record-circle me-1"></i>Grabar
-                </button>
-              </div>
-              <div class="col-6 col-sm-4 d-grid">
-                <button id="btn-stop-record" type="button" class="btn btn-iot-outline" disabled>
-                  <i class="bi bi-check2 me-1"></i>Finalizar
-                </button>
-              </div>
-              <div class="col-6 col-sm-4 d-grid">
-                <button id="btn-cancel" type="button" class="btn btn-iot-ghost" disabled>
-                  <i class="bi bi-x-lg me-1"></i>Cancelar
-                </button>
-              </div>
+            <div id="alexa-hint-text" class="small text-center text-secondary py-2 px-2 mb-2 rounded" style="background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.2);">
+              Toca el micrófono para iniciar escucha continua · Palabra clave: <strong class="text-purple-light">«Excavadora»</strong> · Parar: <strong class="text-danger">«Para» / «Detener»</strong>
             </div>
           </div>
 
-          <!-- Fallback de texto de prueba + aviso de privacidad -->
+          <!-- Aviso de privacidad -->
           <div>
-            <div id="mic-fallback-banner" class="alert alert-warning py-2 px-3 small mb-2 d-none">
-              <strong>Modo alternativo sin micrófono:</strong> <span id="mic-fallback-reason"></span>
-            </div>
-
-            <label for="text-fallback-input" class="form-label small text-secondary mb-1">
-              <i class="bi bi-keyboard me-1 text-gold"></i>Entrada de texto de prueba (si no hay micrófono o permiso denegado)
-            </label>
-            <div class="input-group input-group-sm mb-2">
-              <input
-                id="text-fallback-input"
-                type="text"
-                maxlength="200"
-                class="form-control iot-input"
-                placeholder="Ej. avanza, girar izquierda, subir brazo, activar luz..."
-              >
-              <button id="btn-send-fallback" type="button" class="btn btn-outline-warning" disabled aria-label="Interpretar texto de prueba">
-                <i class="bi bi-send-fill me-1"></i>Probar
-              </button>
-            </div>
-
             <p class="privacy-note mb-0">
-              <i class="bi bi-info-circle me-1"></i>Aviso: el audio grabado se envía al proveedor de IA seleccionado mediante el servicio auxiliar en EC2. No grabes a terceros.
+              <i class="bi bi-info-circle me-1"></i>Aviso: al activarse con «Excavadora», el comando de voz se envía al proveedor de IA seleccionado mediante el servicio auxiliar en EC2. No grabes a terceros.
             </p>
           </div>
         </section>
@@ -228,8 +193,8 @@
         <section class="iot-panel iot-panel-highlight" aria-label="Propuesta de Acción IA">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
-              <h2 class="panel-heading mb-0"><i class="bi bi-magic me-1 text-gold"></i> Propuesta de Acción (IA)</h2>
-              <p class="small text-secondary mb-0">La IA propone únicamente; requiere confirmación explícita para enviar.</p>
+              <h2 class="panel-heading mb-0"><i class="bi bi-magic me-1 text-gold"></i> Última Orden Interpretada (IA)</h2>
+              <p class="small text-secondary mb-0">Ejecución automática manos libres al validar orden; di «Para» o «Detener» para frenar.</p>
             </div>
             <span class="chip-meta">Latencia IA: <strong id="ai-latency-text" class="text-purple-light">—</strong></span>
           </div>

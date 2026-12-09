@@ -104,7 +104,9 @@ export const APP_CONFIG = Object.freeze({
   AI_PROVIDERS: Object.freeze({
     GEMINI: 'gemini',
     GROQ: 'groq'
-  })
+  }),
+  DEFAULT_PROVIDER: 'groq',
+  WAKE_WORD_LABEL: 'excavadora'
 });
 
 /**
