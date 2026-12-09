@@ -443,12 +443,14 @@ export class WakeWordListener {
     onWaveform = null,
     onSpeechStart = null,
     onStatusChange = null,
+    onDeviceInfo = null,
     onError = null
   } = {}) {
     this.onUtterance = onUtterance;
     this.onWaveform = onWaveform;
     this.onSpeechStart = onSpeechStart;
     this.onStatusChange = onStatusChange;
+    this.onDeviceInfo = onDeviceInfo;
     this.onError = onError;
 
     this.active = false;
@@ -466,10 +468,12 @@ export class WakeWordListener {
     this.speechFrames = 0;
     this.peakRms = 0;
     this.noiseFloor = 0.003;
+    this.zeroFrames = 0;
+    this.retriedRawAudio = false;
     this.selectedMime = '';
   }
 
-  async start() {
+  async start({ rawAudio = false } = {}) {
     if (this.active) return true;
     const support = checkAudioSupport();
     if (!support.supported) {
@@ -479,11 +483,9 @@ export class WakeWordListener {
 
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
+        audio: rawAudio
+          ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+          : { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
     } catch (err) {
       const name = err?.name || 'Error';
@@ -522,6 +524,9 @@ export class WakeWordListener {
 
     this.active = true;
     this.paused = false;
+    this.zeroFrames = 0;
+    const trackLabel = this.stream.getAudioTracks()[0]?.label || 'Micrófono predeterminado';
+    this.onDeviceInfo?.(trackLabel, rawAudio);
     this._startMonitorLoop();
     this.onStatusChange?.('listening');
     return true;
@@ -561,12 +566,36 @@ export class WakeWordListener {
 
       if (!this.paused) {
         this.onWaveform?.(buffer, rms);
+        if (rms < 0.0002) {
+          this.zeroFrames += 1;
+          if (this.zeroFrames === 90 && !this.retriedRawAudio) {
+            this.retriedRawAudio = true;
+            this._switchToRawAudio();
+            return;
+          }
+          if (this.zeroFrames === 180) {
+            const label = this.stream?.getAudioTracks()[0]?.label || 'Micrófono';
+            this.onError?.(
+              `El micrófono "${label}" está enviando silencio total (0%). Revisa que no esté silenciado en Windows o selecciona otro dispositivo.`,
+              'MIC_MUTED'
+            );
+          }
+        } else {
+          this.zeroFrames = 0;
+        }
         this._processVadSample(rms);
       }
 
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
+  }
+
+  async _switchToRawAudio() {
+    this._abortCapture();
+    this._releaseAll();
+    this.active = false;
+    await this.start({ rawAudio: true });
   }
 
   _processVadSample(rms) {

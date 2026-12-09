@@ -86,6 +86,9 @@ class VoiceControlApp {
     this.wakeWordListener = new WakeWordListener({
       onUtterance: (audioData) => this._handleVadUtterance(audioData),
       onWaveform: (samples, rms) => this.ui.drawWaveform(samples, rms),
+      onDeviceInfo: (label, rawAudio) => {
+        this.ui.appendLog(`Micrófono activo: "${label}"${rawAudio ? ' (modo directo sin filtros)' : ''}.`, 'info');
+      },
       onSpeechStart: () => {
         if (this.vadPhase === 'command') {
           this.ui.setAlexaListeningState('awake', 'Escuchando tu orden…');
