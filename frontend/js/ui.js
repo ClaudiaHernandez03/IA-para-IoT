@@ -279,9 +279,9 @@ export class VoiceUI {
       const sampleIdx = Math.floor((i / barCount) * samples.length);
       const norm = Math.abs((samples[sampleIdx] - 128) / 128);
       const envelope = Math.sin(((barCount - i) / barCount) * Math.PI * 0.85);
-      const barH = Math.max(6, Math.min(midY - 10, (norm * 135 + rms * 55) * (0.45 + envelope * 0.85)));
+      const barH = Math.max(6, Math.min(midY - 10, (norm * 220 + rms * 420) * (0.45 + envelope * 0.85)));
 
-      const color = rms > 0.03 ? '#fbbf24' : '#c084fc';
+      const color = rms > 0.008 ? '#fbbf24' : '#c084fc';
       ctx.fillStyle = color;
       ctx.globalAlpha = 0.45 + (1 - i / barCount) * 0.55;
 

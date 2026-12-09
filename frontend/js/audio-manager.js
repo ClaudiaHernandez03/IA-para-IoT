@@ -465,6 +465,7 @@ export class WakeWordListener {
     this.lastSpeechAt = 0;
     this.speechFrames = 0;
     this.peakRms = 0;
+    this.noiseFloor = 0.003;
     this.selectedMime = '';
   }
 
@@ -570,18 +571,19 @@ export class WakeWordListener {
 
   _processVadSample(rms) {
     const now = performance.now();
-    const speechThreshold = 0.022;
-    const sustainThreshold = 0.015;
+    const speechThreshold = Math.max(0.0065, Math.min(0.022, this.noiseFloor * 2.4));
+    const sustainThreshold = Math.max(0.0045, Math.min(0.015, this.noiseFloor * 1.7));
 
     if (!this.isCapturing) {
       if (rms >= speechThreshold) {
         this.speechFrames += 1;
-        if (this.speechFrames >= 3) {
+        if (this.speechFrames >= 2) {
           this.speechFrames = 0;
           this._beginCapture(rms);
         }
       } else {
         this.speechFrames = 0;
+        this.noiseFloor = Math.max(0.0015, Math.min(0.012, this.noiseFloor * 0.96 + rms * 0.04));
       }
       return;
     }
